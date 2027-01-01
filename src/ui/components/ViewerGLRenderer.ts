@@ -1443,6 +1443,14 @@ export class ViewerGLRenderer {
   }
 
   /**
+   * Free the GPU texture of an image that is no longer shown. The worker
+   * renderer uploads copies and frees their textures itself.
+   */
+  releaseImageTexture(image: IPImage): void {
+    if (!this._isAsyncRenderer) this._glRenderer?.releaseImageTexture(image);
+  }
+
+  /**
    * Deactivate HDR WebGL rendering mode, restoring the 2D canvas.
    */
   deactivateHDRMode(): void {

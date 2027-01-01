@@ -2373,7 +2373,7 @@ describe('SessionMedia', () => {
       (media as any)._sources.push(seqSource);
       (media as any)._currentSourceIndex = 0;
 
-      await media.getSequenceFrameImage(5);
+      await media.getSequenceFrameImage();
 
       const matchingCall = preloadMock.mock.calls.find((args: any[]) => args[2] === 5);
       expect(matchingCall).toBeDefined();
@@ -2417,6 +2417,44 @@ describe('SessionMedia', () => {
       const matchingCall = releaseMock.mock.calls.find((args: any[]) => args[2] === 20);
       expect(matchingCall).toBeDefined();
       expect(matchingCall![2]).toBe(20);
+    });
+
+    it('SM-131: a frame away from the playhead is loaded alone, keeping the window on the playhead', async () => {
+      // Timeline thumbnails ask for frames all over the sequence. Each request used
+      // to preload 11 frames around itself and release the frame on screen.
+      const { preloadFrames, releaseDistantFrames, loadFrameImage } = await import('../../utils/media/SequenceLoader');
+      const mockBitmap = { width: 4096, height: 2160, close: vi.fn() } as any;
+      vi.mocked(loadFrameImage).mockReset().mockResolvedValue(mockBitmap);
+      vi.mocked(preloadFrames).mockClear();
+      vi.mocked(releaseDistantFrames).mockClear();
+
+      const frames = Array.from({ length: 300 }, (_, i) => ({
+        index: i,
+        frameNumber: i,
+        file: new File(['x'], `SPARKS_ACES_${String(i).padStart(5, '0')}.exr`),
+      }));
+      const seqSource = makeSequenceSource({
+        sequenceFrames: frames as any,
+        sequenceInfo: {
+          name: 'SPARKS_ACES',
+          pattern: 'SPARKS_ACES_#####.exr',
+          frames: frames as any,
+          startFrame: 0,
+          endFrame: 299,
+          width: 4096,
+          height: 2160,
+          fps: 24,
+          missingFrames: [],
+        },
+      });
+      (media as any)._sources.push(seqSource);
+      (media as any)._currentSourceIndex = 0;
+
+      await expect(media.getSequenceFrameImage(200)).resolves.toBe(mockBitmap);
+
+      expect(vi.mocked(loadFrameImage).mock.calls.map(([f]) => f.index)).toEqual([199]);
+      expect(preloadFrames).not.toHaveBeenCalled();
+      expect(releaseDistantFrames).toHaveBeenCalledWith(frames, 0, 20);
     });
   });
 });

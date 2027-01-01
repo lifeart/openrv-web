@@ -1100,6 +1100,16 @@ export class SessionMedia extends EventEmitter<SessionMediaEvents> {
     const frame = source.sequenceFrameMap?.get(frameNumber);
     if (!frame) return null;
 
+    // A frame away from the playhead (timeline thumbnail, held frame) is loaded
+    // on its own. Preloading around it would decode frames nobody looks at, and
+    // releasing around it would drop the frame on screen.
+    const currentFrame = this._host!.getCurrentFrame();
+    if (timelineFrame !== currentFrame) {
+      const current = source.sequenceFrameMap?.get(startFrame + currentFrame - 1);
+      releaseDistantFrames(source.sequenceFrames, current?.index ?? currentFrame - 1, 20);
+      return loadFrameImage(frame);
+    }
+
     // loadFrameImage dispatches URL-backed frames (pattern loading) to URL
     // fetching and file-backed frames to the decoder pipeline.
     const image = await loadFrameImage(frame);

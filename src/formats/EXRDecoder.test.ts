@@ -20,6 +20,7 @@ import {
   EXRLevelMode,
   EXRRoundingMode,
 } from './EXRDecoder';
+import { encodeEXR } from '../export/EXRWriter';
 
 // EXR magic number
 const EXR_MAGIC = 0x01312f76;
@@ -497,6 +498,15 @@ describe('EXRDecoder', () => {
 
       // Alpha should be 1.0
       expect(result.data[3]).toBeCloseTo(1.0, 2);
+    });
+
+    it('EXR-U055: decodes every kind of half value exactly', async () => {
+      const values = [0.0011930465698242188, -0.5, 2 ** -24, -(2 ** -14), 65504, Infinity, -Infinity, NaN];
+      const data = new Float32Array(values.length * 4).fill(1);
+      values.forEach((v, i) => data.fill(v, i * 4, i * 4 + 3));
+      const result = await decodeEXR(encodeEXR({ width: values.length, height: 1, data }));
+
+      expect(result.data).toEqual(data);
     });
 
     it('EXR-U052: floatToHalf special value conversion', () => {
