@@ -224,6 +224,7 @@ Camera RAW files are detected by their TIFF-based container structure, and the l
 
 - **Decoder**: Pure JavaScript TIFF/IFD parser (`RAWPreviewDecoder.ts`)
 - **Approach**: Rather than decoding raw sensor data (which requires camera-specific demosaicing and color science), the decoder extracts the embedded JPEG preview image that every RAW file contains. This provides instant viewing without heavy processing
+- **Choice of preview**: The 8-bit JPEG with the most pixels. Sensor data that CR2 and DNG store as lossless or 10 to 16-bit JPEG is skipped. The orientation from the RAW file is passed on to the preview when the preview has no EXIF data of its own
 - **EXIF metadata**: Camera make, model, ISO, and orientation are extracted
 - **Detection**: TIFF container header (II or MM + magic 42) that neither TIFF decoder claims (float TIFFs and plain integer TIFFs are handled earlier in the chain)
 
