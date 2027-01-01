@@ -680,4 +680,96 @@ describe('RAWPreviewDecoder', () => {
       expect(result!.exif.orientation).toBeNull();
     });
   });
+
+  describe('choosing what can be displayed', () => {
+    /** JPEG with a frame header: SOI, optional EXIF, SOF, then padding up to `size` bytes. */
+    function jpegWithFrame(
+      size: number,
+      frame: { sof?: number; precision?: number; width: number; height: number; exif?: boolean },
+    ): Uint8Array {
+      const { sof = 0xc0, precision = 8, width, height, exif = false } = frame;
+      const data = new Uint8Array(size);
+      const app1 = [0xff, 0xe1, 0, 8, 0x45, 0x78, 0x69, 0x66, 0, 0];
+      data.set([
+        ...[0xff, 0xd8, ...(exif ? app1 : [])],
+        ...[0xff, 0xdb, 0, 4, 1, 2], // another segment to skip
+        ...[0xff, sof, 0, 11, precision, height >> 8, height & 0xff, width >> 8, width & 0xff, 1, 0, 0x11, 0],
+      ]);
+      return data;
+    }
+
+    /** A chain of IFDs laid out like a CR2: each holds one JPEG in a strip. */
+    function rawWithJPEGs(jpegs: Uint8Array[], ifd0: IFDEntry[] = [], extra: IFDConfig[] = []): ArrayBuffer {
+      let dataOffset = 1000;
+      const extraData = jpegs.map((data) => {
+        const offset = dataOffset;
+        dataOffset += data.length;
+        return { offset, data };
+      });
+      const ifds = extraData.map(({ offset, data }, i) => ({
+        offset: 8 + i * 100,
+        entries: [
+          { id: TAG_COMPRESSION, type: 3, count: 1, value: 6 },
+          { id: TAG_STRIP_OFFSETS, type: 4, count: 1, value: offset },
+          { id: TAG_STRIP_BYTE_COUNTS, type: 4, count: 1, value: data.length },
+          ...(i === 0 ? ifd0 : []),
+        ],
+        nextIFD: i + 1 < jpegs.length ? 8 + (i + 1) * 100 : 0,
+      }));
+      return createTIFFBuffer({ totalSize: dataOffset, ifds: [...ifds, ...extra], extraData });
+    }
+
+    it('RAW-T020: skips the larger sensor data stream of a CR2', () => {
+      // EOS 7D: 8-bit preview in IFD0, 14-bit lossless JPEG (SOF3) in the last IFD
+      const preview = jpegWithFrame(300, { width: 5184, height: 3456 });
+      const sensor = jpegWithFrame(3000, { sof: 0xc3, precision: 14, width: 1340, height: 3516 });
+      const result = extractRAWPreview(rawWithJPEGs([preview, sensor]));
+      expect(result?.jpegBlob.size).toBe(300);
+      expect([result?.previewWidth, result?.previewHeight]).toEqual([5184, 3456]);
+    });
+
+    it('RAW-T021: skips 12-bit and 8-bit lossless JPEG', () => {
+      const small = jpegWithFrame(100, { sof: 0xc2, width: 160, height: 120 });
+      const twelveBit = jpegWithFrame(500, { sof: 0xc1, precision: 12, width: 4000, height: 3000 });
+      const lossless = jpegWithFrame(600, { sof: 0xc3, width: 4000, height: 3000 });
+      expect(extractRAWPreview(rawWithJPEGs([twelveBit, small, lossless]))?.previewWidth).toBe(160);
+      expect(extractRAWPreview(rawWithJPEGs([twelveBit, lossless]))).toBeNull();
+    });
+
+    it('RAW-T022: prefers more pixels to more bytes', () => {
+      const large = jpegWithFrame(200, { width: 6000, height: 4000 });
+      const heavy = jpegWithFrame(900, { width: 1620, height: 1080 });
+      expect(extractRAWPreview(rawWithJPEGs([heavy, large]))?.previewWidth).toBe(6000);
+    });
+
+    it('RAW-T023: passes the camera orientation on to a preview without EXIF', async () => {
+      const orientation = { id: TAG_ORIENTATION, type: 3, count: 1, value: 6 };
+      const preview = jpegWithFrame(200, { width: 600, height: 400 });
+      const result = extractRAWPreview(rawWithJPEGs([preview], [orientation]));
+      const bytes = new Uint8Array((await result?.jpegBlob.arrayBuffer()) ?? new ArrayBuffer(0));
+      expect(bytes.length).toBe(236);
+      expect(Array.from(bytes.subarray(0, 4))).toEqual([0xff, 0xd8, 0xff, 0xe1]);
+      const segment = new DataView(bytes.buffer, 4);
+      expect(segment.getUint16(0)).toBe(34); // the segment ends where the original data goes on
+      const tiff = new DataView(bytes.buffer, 12);
+      expect([tiff.getUint16(0), tiff.getUint16(2), tiff.getUint32(4)]).toEqual([0x4d4d, 42, 8]);
+      expect([tiff.getUint16(8), tiff.getUint16(10), tiff.getUint16(18)]).toEqual([1, 0x0112, 6]);
+      expect(bytes.subarray(38)).toEqual(preview.subarray(2));
+    });
+
+    it('RAW-T024: leaves a preview alone that is upright or has its own EXIF', () => {
+      const orientation = (value: number): IFDEntry => ({ id: TAG_ORIENTATION, type: 3, count: 1, value });
+      const plain = jpegWithFrame(200, { width: 600, height: 400 });
+      const withExif = jpegWithFrame(200, { width: 600, height: 400, exif: true });
+      expect(extractRAWPreview(rawWithJPEGs([plain], [orientation(1)]))?.jpegBlob.size).toBe(200);
+      expect(extractRAWPreview(rawWithJPEGs([withExif], [orientation(6)]))?.jpegBlob.size).toBe(200);
+    });
+
+    it('RAW-T025: reads the ISO from the EXIF IFD', () => {
+      const exifIFD = { offset: 800, entries: [{ id: 34855, type: 3, count: 1, value: 400 }], nextIFD: 0 };
+      const pointer = { id: 34665, type: 4, count: 1, value: 800 };
+      const preview = jpegWithFrame(200, { width: 600, height: 400 });
+      expect(extractRAWPreview(rawWithJPEGs([preview], [pointer], [exifIFD]))?.exif.iso).toBe(400);
+    });
+  });
 });
