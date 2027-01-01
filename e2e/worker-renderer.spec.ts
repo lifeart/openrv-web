@@ -17,6 +17,11 @@ import { getViewerState, waitForTestHelper } from './fixtures';
 
 const SAMPLE_EXR = 'sample/test_hdr.exr';
 
+// As in the chromium project: the software renderer is too slow for the shader pipeline on CI.
+if (process.env.CI) {
+  test.use({ launchOptions: { args: ['--use-gl=angle', '--use-angle=metal', '--enable-gpu-rasterization'] } });
+}
+
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));

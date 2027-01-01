@@ -1132,6 +1132,71 @@ describe('renderWorker', () => {
       expect(__test__.getRenderer()).not.toBeNull();
     });
 
+    const startInit = () => {
+      let resolve!: () => void;
+      let reject!: (error: Error) => void;
+      const gate = new Promise<void>((res, rej) => ((resolve = res), (reject = rej)));
+      initAsyncSpy = vi.spyOn(Renderer.prototype, 'initAsync').mockImplementation(() => gate);
+      const canvas = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as OffscreenCanvas;
+      handleMessage({ type: 'init', canvas, capabilities: undefined } as RenderWorkerMessage);
+      return { resolve, reject };
+    };
+    const firstPicture = () =>
+      handleMessage({
+        type: 'renderHDR',
+        id: 7,
+        imageData: new Float32Array(4).buffer,
+        width: 1,
+        height: 1,
+        dataType: DATA_TYPE_CODES.float32,
+        channels: 4,
+      });
+    const posted = () => postMessageSpy.mock.calls.map((call: unknown[]) => (call[0] as { type: string }).type);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it('RW-INIT-ASYNC-003: size, state and picture sent during init are applied in order afterwards', async () => {
+      const calls: string[] = [];
+      vi.spyOn(Renderer.prototype, 'resize').mockImplementation(() => void calls.push('resize'));
+      vi.spyOn(Renderer.prototype, 'setColorInversion').mockImplementation(() => void calls.push('state'));
+      vi.spyOn(Renderer.prototype, 'renderImage').mockImplementation(() => void calls.push('render'));
+      vi.spyOn(Renderer.prototype, 'releaseImageTexture').mockImplementation(() => {});
+
+      const { resolve } = startInit();
+      handleMessage({ type: 'resize', width: 10, height: 10 });
+      handleMessage({ type: 'syncState', state: { colorInversion: true } } as RenderWorkerMessage);
+      firstPicture();
+      await settle();
+      expect(calls).toEqual([]);
+      expect(posted()).toEqual([]);
+
+      resolve();
+      await settle();
+      expect(calls).toEqual(['resize', 'state', 'render']);
+      expect(posted()).toEqual(['initResult', 'renderDone']);
+      vi.restoreAllMocks();
+    });
+
+    it('RW-INIT-ASYNC-004: a failed init answers the queued picture with an error', async () => {
+      const { reject } = startInit();
+      firstPicture();
+      reject(new Error('WebGL2 not supported'));
+      await settle();
+      expect(posted()).toEqual(['initResult', 'renderError']);
+    });
+
+    it('RW-INIT-ASYNC-005: dispose during init drops the queue and the new renderer', async () => {
+      const dispose = vi.spyOn(Renderer.prototype, 'dispose').mockImplementation(() => {});
+      const { resolve } = startInit();
+      firstPicture();
+      handleMessage({ type: 'dispose' } as RenderWorkerMessage);
+      resolve();
+      await settle();
+      expect(dispose).toHaveBeenCalledTimes(1);
+      expect(__test__.getRenderer()).toBeNull();
+      expect(posted()).toEqual([]);
+      dispose.mockRestore();
+    });
+
     it('RW-INIT-ASYNC-002: initAsync rejection produces success:false initResult', async () => {
       const initError = new Error('shader compilation timed out');
       initAsyncSpy = vi.spyOn(Renderer.prototype, 'initAsync').mockRejectedValue(initError);

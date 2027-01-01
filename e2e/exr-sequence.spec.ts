@@ -6,7 +6,13 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import { encodeEXR } from '../src/export/EXRWriter';
-import { captureViewerScreenshot, loadSequenceFiles, waitForMediaLoaded, waitForTestHelper } from './fixtures';
+import {
+  captureViewerScreenshot,
+  getViewerState,
+  loadSequenceFiles,
+  waitForMediaLoaded,
+  waitForTestHelper,
+} from './fixtures';
 
 type RGB = [number, number, number];
 
@@ -98,7 +104,8 @@ test.describe('Sequence playback', () => {
       [1, 0, 0],
       [0, 1, 0],
     ];
-    await loadEXRSequence(page, colors, 2560, 1280);
+    // Twice the viewer's width; the small height keeps the frames quick to load
+    await loadEXRSequence(page, colors, 2560, 320);
     await expectPictureChangesWhilePlaying(page, 2);
 
     await page.evaluate(() => window.openrv?.playback.pause());
@@ -118,5 +125,40 @@ test.describe('Sequence playback', () => {
     ]);
     await page.evaluate(() => window.openrv?.color.setAdjustments({ exposure: 5 }));
     await expect.poll(async () => (await centerColor(page))[1], { timeout: 10000 }).toBeGreaterThan(30);
+  });
+});
+
+// The site draws in a render worker. Test mode uses the main thread unless the URL asks for the worker.
+test.describe('EXR in the render worker, as on the site', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/?renderer=worker');
+    await page.waitForSelector('#app');
+    await waitForTestHelper(page);
+  });
+
+  test('EXR-WRK-001: an EXR opened while the worker starts is shown', async ({ page }) => {
+    await loadEXRSequence(page, [[0, 1, 0]]);
+    await expect
+      .poll(async () => {
+        const [r, g, b] = await centerColor(page);
+        return g > 150 && r < 60 && b < 60;
+      })
+      .toBe(true);
+    expect((await getViewerState(page)).glRendererIsWorker).toBe(true);
+  });
+
+  test('EXR-WRK-002: the picture changes while an EXR sequence plays', async ({ page }) => {
+    const colors: RGB[] = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+      [1, 1, 0],
+    ];
+    await loadEXRSequence(
+      page,
+      Array.from({ length: 24 }, (_, i) => colors[Math.floor(i / 6)]!),
+    );
+    await expectPictureChangesWhilePlaying(page, 3);
+    expect((await getViewerState(page)).glRendererIsWorker).toBe(true);
   });
 });
