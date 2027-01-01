@@ -103,6 +103,7 @@ export class OverlayManager {
     // Zebra stripes overlay
     this.zebraStripes = new ZebraStripes();
     this.zebraStripes.on('stateChanged', (state) => {
+      // Marks for invalid and negative values stand still
       if (state.enabled && (state.highEnabled || state.lowEnabled)) {
         this.zebraStripes.startAnimation(() => callbacks.refresh());
       } else {

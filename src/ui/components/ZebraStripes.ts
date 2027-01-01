@@ -6,6 +6,9 @@
  * - Low zebras: areas below threshold (default 5 IRE) - blue left-leaning stripes
  *
  * Stripes animate diagonally for easy identification of clipping areas.
+ *
+ * The same control marks source pixels with NaN, infinity or negative values.
+ * Only the GPU path can do that: `apply()` works on 8-bit pixels, which have none.
  */
 
 import { EventEmitter, type EventMap } from '../../utils/EventEmitter';
@@ -16,7 +19,7 @@ export type { ZebraState } from '../../core/types/effects';
 export { DEFAULT_ZEBRA_STATE, MAX_ZEBRA_THRESHOLD_IRE } from '../../core/types/effects';
 
 import type { ZebraState } from '../../core/types/effects';
-import { DEFAULT_ZEBRA_STATE, MAX_ZEBRA_THRESHOLD_IRE } from '../../core/types/effects';
+import { DEFAULT_ZEBRA_STATE, isZebraActive, MAX_ZEBRA_THRESHOLD_IRE } from '../../core/types/effects';
 
 export interface ZebraStripesEvents extends EventMap {
   stateChanged: ZebraState;
@@ -50,7 +53,7 @@ export class ZebraStripes extends EventEmitter<ZebraStripesEvents> {
    * Check if zebras are enabled
    */
   isEnabled(): boolean {
-    return this.state.enabled && (this.state.highEnabled || this.state.lowEnabled);
+    return isZebraActive(this.state);
   }
 
   /**

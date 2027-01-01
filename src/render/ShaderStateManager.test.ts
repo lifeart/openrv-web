@@ -2588,6 +2588,29 @@ describe('ShaderStateManager', () => {
       expect(intCalls['u_contourEnabled']).toBe(1);
     });
 
+    it('SSM-INV-001: marks for invalid and negative pixels work without the stripes', () => {
+      const upload = (marks: { invalidEnabled: boolean; negativeEnabled: boolean }) => {
+        const rs = createDefaultRenderState();
+        rs.zebraStripes = { ...DEFAULT_ZEBRA_STATE, enabled: true, highEnabled: false, ...marks };
+        mgr.applyRenderState(rs);
+        const { intCalls, mockShader, mockTexCb } = createMockShaderAndTexCb();
+        mgr.applyUniforms(mockShader, mockTexCb);
+        return intCalls;
+      };
+
+      expect(upload({ invalidEnabled: true, negativeEnabled: false })).toMatchObject({
+        u_zebraEnabled: 1,
+        u_invalidPixelsEnabled: 1,
+        u_negativePixelsEnabled: 0,
+      });
+      expect(upload({ invalidEnabled: false, negativeEnabled: true })).toMatchObject({
+        u_zebraEnabled: 1,
+        u_invalidPixelsEnabled: 0,
+        u_negativePixelsEnabled: 1,
+      });
+      expect(upload({ invalidEnabled: false, negativeEnabled: false })).toMatchObject({ u_zebraEnabled: 0 });
+    });
+
     it('SSM-CONT-U002: contour disabled sets u_contourEnabled=0', () => {
       const rs = createDefaultRenderState();
       rs.luminanceVis = { mode: 'off', contourLevels: 10, contourDesaturate: true, contourLineColor: [1, 1, 1] };

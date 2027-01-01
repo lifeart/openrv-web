@@ -96,6 +96,24 @@ The thresholds are configurable to match specific production requirements. For e
 
 The zebra stripes are animated with a diagonal pattern that moves across the affected regions. The animation makes the stripes visible even on detailed images where static overlays might blend with the content.
 
+### Marks for NaN, Infinity and Negative Values
+
+Float images such as EXR can hold values that are not a color. They come from a division by zero in a renderer or a compositing script, from some filters, or from a conversion to a smaller color gamut. On screen they usually look black or white, so they are easy to miss until a later blur spreads them.
+
+The Zebra menu has two checkboxes for them, both off by default:
+
+| Checkbox | Mark | Meaning |
+|----------|------|---------|
+| NaN and infinity | Magenta | At least one channel is NaN |
+| NaN and infinity | Yellow | At least one channel is plus or minus infinity |
+| Negative values | Cyan | At least one channel is below zero |
+
+If several apply to one pixel, NaN wins over infinity and infinity wins over a negative value. Turning on a checkbox also turns on the overlay, so stripes that are enabled in the menu appear with it.
+
+The marks are solid and do not move. They show what is in the file, before exposure, color conversion and tone mapping. When the image is shown smaller than it is, a single bad pixel still colors the screen pixel that covers it, down to 1:8. Below that zoom single pixels can be skipped, so zoom in for a complete check. Frames of an EXR sequence that are held at a reduced playback size are averaged, which can hide a single negative pixel.
+
+Scopes measure the image without the marks. An exported picture of the graded view includes them, like the stripes, so turn them off before exporting. The marks need the default WebGL renderer, and they are not drawn while perspective correction or the spherical (360) view is on. Negative values are normal in wide-gamut footage converted to a smaller gamut, which is why they have their own checkbox.
+
 ## Luminance Heatmap
 
 The luminance heatmap provides an alternative visualization that maps pixel luminance to a continuous color gradient. Unlike false color (which uses discrete color bands), the heatmap uses a smooth gradient for finer granularity.

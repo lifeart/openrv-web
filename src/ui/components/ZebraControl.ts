@@ -5,10 +5,11 @@
  * - Toggle button with dropdown
  * - Enable/disable checkboxes for high and low zebras
  * - Threshold sliders for fine-tuning
+ * - Marks for NaN, infinity and negative values in float images
  */
 
 import { type ZebraStripes } from './ZebraStripes';
-import { MAX_ZEBRA_THRESHOLD_IRE } from '../../core/types/effects';
+import { isZebraActive, MAX_ZEBRA_THRESHOLD_IRE } from '../../core/types/effects';
 import { getIconSvg } from './shared/Icons';
 import { applyA11yFocus } from './shared/Button';
 import { PANEL_WIDTHS, SHADOWS, Z_INDEX } from './shared/theme';
@@ -24,6 +25,8 @@ export class ZebraControl {
   private deregisterDismiss: OutsideClickDeregister | null = null;
   private highCheckbox!: HTMLInputElement;
   private lowCheckbox!: HTMLInputElement;
+  private invalidCheckbox!: HTMLInputElement;
+  private negativeCheckbox!: HTMLInputElement;
   private highSlider!: HTMLInputElement;
   private lowSlider!: HTMLInputElement;
   private highValueLabel!: HTMLSpanElement;
@@ -163,8 +166,64 @@ export class ZebraControl {
     this.lowSlider = lowSection.slider;
     this.lowValueLabel = lowSection.valueLabel;
 
+    this.dropdown.appendChild(divider.cloneNode());
+
+    // Marks for values that a float image should not have
+    this.invalidCheckbox = this.appendMarkRow('NaN and infinity', 'invalid', ['#ff00ff', '#ffff00'], (enabled) =>
+      this.zebraStripes.setState({ invalidEnabled: enabled, enabled: true }),
+    );
+    this.negativeCheckbox = this.appendMarkRow('Negative values', 'negative', ['#00ffff'], (enabled) =>
+      this.zebraStripes.setState({ negativeEnabled: enabled, enabled: true }),
+    );
+
     // Initial state
     this.updateControlsState();
+  }
+
+  /** Add a checkbox row with the colors of its marks. Returns the checkbox. */
+  private appendMarkRow(
+    label: string,
+    name: string,
+    colors: string[],
+    onChange: (enabled: boolean) => void,
+  ): HTMLInputElement {
+    const row = document.createElement('label');
+    row.style.cssText = `
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+      color: var(--text-primary);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    `;
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.dataset.testid = `zebra-${name}-checkbox`;
+    checkbox.style.cssText = 'cursor: pointer; accent-color: var(--accent-primary);';
+    checkbox.addEventListener('change', () => onChange(checkbox.checked));
+
+    const text = document.createElement('span');
+    text.textContent = label;
+    text.style.flex = '1';
+    row.append(checkbox, text);
+
+    for (const color of colors) {
+      const swatch = document.createElement('div');
+      swatch.style.cssText = `
+        width: 12px;
+        height: 12px;
+        border-radius: 2px;
+        border: 1px solid var(--border-primary);
+        background: ${color};
+      `;
+      row.appendChild(swatch);
+    }
+
+    this.dropdown.appendChild(row);
+    return checkbox;
   }
 
   private createZebraSection(
@@ -293,7 +352,7 @@ export class ZebraControl {
 
   private updateButtonState(): void {
     const state = this.zebraStripes.getState();
-    const active = state.enabled && (state.highEnabled || state.lowEnabled);
+    const active = isZebraActive(state);
     this.toggleButton.setAttribute('aria-pressed', String(active));
     if (active) {
       this.toggleButton.style.background = 'rgba(var(--accent-primary-rgb), 0.15)';
@@ -310,6 +369,8 @@ export class ZebraControl {
     const state = this.zebraStripes.getState();
     this.highCheckbox.checked = state.highEnabled;
     this.lowCheckbox.checked = state.lowEnabled;
+    this.invalidCheckbox.checked = state.invalidEnabled;
+    this.negativeCheckbox.checked = state.negativeEnabled;
     this.highSlider.value = String(state.highThreshold);
     this.lowSlider.value = String(state.lowThreshold);
     this.highValueLabel.textContent = `${state.highThreshold}%`;

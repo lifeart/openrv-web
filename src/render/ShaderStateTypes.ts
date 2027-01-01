@@ -66,6 +66,8 @@ export interface InternalShaderState {
   zebraLowThreshold: number;
   zebraHighEnabled: boolean;
   zebraLowEnabled: boolean;
+  invalidPixelsEnabled: boolean;
+  negativePixelsEnabled: boolean;
   zebraTime: number;
 
   // Channel mode
@@ -258,6 +260,8 @@ export function createDefaultInternalState(): InternalShaderState {
     zebraLowThreshold: DEFAULT_ZEBRA_LOW_THRESHOLD,
     zebraHighEnabled: true,
     zebraLowEnabled: false,
+    invalidPixelsEnabled: false,
+    negativePixelsEnabled: false,
     zebraTime: 0,
     channelModeCode: CHANNEL_MODE_CODES['rgb'],
     lut3DEnabled: false,

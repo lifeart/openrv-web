@@ -1033,6 +1033,8 @@ describe('RenderWorkerProxy E2E', () => {
         lowEnabled: false,
         highThreshold: 90,
         lowThreshold: 10,
+        invalidEnabled: true,
+        negativeEnabled: false,
       };
       proxy.setZebraStripes(zebraState);
 

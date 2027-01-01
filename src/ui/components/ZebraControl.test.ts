@@ -318,6 +318,34 @@ describe('ZebraControl', () => {
     });
   });
 
+  describe('invalid and negative value marks', () => {
+    const openCheckbox = (name: string) => {
+      const el = control.render();
+      (el.querySelector('[data-testid="zebra-control-button"]') as HTMLButtonElement).click();
+      return document.querySelector(`[data-testid="zebra-${name}-checkbox"]`) as HTMLInputElement;
+    };
+
+    it.each([
+      ['ZEBRA-U060', 'invalid', 'invalidEnabled'],
+      ['ZEBRA-U061', 'negative', 'negativeEnabled'],
+    ] as const)('%s: the %s checkbox is off by default and turns its marks on and off', (_id, name, key) => {
+      const checkbox = openCheckbox(name);
+      expect(checkbox.checked).toBe(false);
+
+      checkbox.click();
+      expect(zebraStripes.getState()).toMatchObject({ enabled: true, [key]: true });
+
+      checkbox.click();
+      expect(zebraStripes.getState()[key]).toBe(false);
+    });
+
+    it('ZEBRA-U062: checkboxes follow state set elsewhere', () => {
+      const checkbox = openCheckbox('invalid');
+      zebraStripes.setState({ invalidEnabled: true });
+      expect(checkbox.checked).toBe(true);
+    });
+  });
+
   describe('HDR threshold support', () => {
     it('ZEBRA-U055: high slider accepts HDR values above 100 IRE', () => {
       const el = control.render();

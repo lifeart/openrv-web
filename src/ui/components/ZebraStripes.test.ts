@@ -147,6 +147,33 @@ describe('ZebraStripes', () => {
     });
   });
 
+  describe('invalid and negative value marks', () => {
+    it.each(['invalidEnabled', 'negativeEnabled'] as const)(
+      'ZEBRA-INV-001: %s alone makes the overlay active',
+      (key) => {
+        zebra.setState({ enabled: true, highEnabled: false, lowEnabled: false });
+        expect(zebra.isEnabled()).toBe(false);
+        zebra.setState({ [key]: true });
+        expect(zebra.isEnabled()).toBe(true);
+        zebra.setState({ enabled: false });
+        expect(zebra.isEnabled()).toBe(false);
+      },
+    );
+
+    it('ZEBRA-INV-002: 8-bit pixels are left alone', () => {
+      zebra.setState({
+        enabled: true,
+        highEnabled: false,
+        lowEnabled: false,
+        invalidEnabled: true,
+        negativeEnabled: true,
+      });
+      const image = new ImageData(new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]), 2, 1);
+      zebra.apply(image);
+      expect(Array.from(image.data)).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
+    });
+  });
+
   describe('threshold clamping', () => {
     it('ZEB-U040: setHighThreshold clamps to 0-MAX_ZEBRA_THRESHOLD_IRE range', () => {
       zebra.setHighThreshold(MAX_ZEBRA_THRESHOLD_IRE + 1);

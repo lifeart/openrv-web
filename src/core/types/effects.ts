@@ -95,6 +95,15 @@ export interface ZebraState {
   lowEnabled: boolean;
   highThreshold: number;
   lowThreshold: number;
+  /** Mark source pixels with NaN or infinity (float images) */
+  invalidEnabled: boolean;
+  /** Mark source pixels with a negative channel (float images) */
+  negativeEnabled: boolean;
+}
+
+/** True when the state draws anything. */
+export function isZebraActive(state: ZebraState): boolean {
+  return state.enabled && (state.highEnabled || state.lowEnabled || state.invalidEnabled || state.negativeEnabled);
 }
 
 export const DEFAULT_ZEBRA_STATE: ZebraState = {
@@ -103,6 +112,8 @@ export const DEFAULT_ZEBRA_STATE: ZebraState = {
   lowEnabled: false,
   highThreshold: 95,
   lowThreshold: 5,
+  invalidEnabled: false,
+  negativeEnabled: false,
 };
 
 /**

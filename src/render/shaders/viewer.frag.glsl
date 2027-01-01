@@ -89,6 +89,8 @@
       uniform float u_zebraTime;
       uniform bool u_zebraHighEnabled;
       uniform bool u_zebraLowEnabled;
+      uniform bool u_invalidPixelsEnabled;  // mark NaN and infinity in the source
+      uniform bool u_negativePixelsEnabled; // mark negative values in the source
 
       // Channel Isolation
       uniform int u_channelMode; // 0=rgb, 1=red, 2=green, 3=blue, 4=alpha, 5=luminance
@@ -1205,6 +1207,38 @@
         return 0.0;
       }
 
+      // Worst value among the source texels under this fragment:
+      // 0 = fine, 1 = negative, 2 = infinity, 3 = NaN.
+      // NaN and infinity are told apart by their bits: a compiler may assume that
+      // neither occurs and remove isnan(), isinf() and comparisons like x != x.
+      int sourcePixelDefect() {
+        ivec2 size = textureSize(u_texture, 0);
+        // When the image is shown smaller, one fragment covers several texels and
+        // a single bad one must not get lost. Beyond 8x8 texels it is a sample.
+        vec2 footprint = max(fwidth(v_texCoord) * vec2(size), vec2(1.0));
+        ivec2 count = ivec2(min(ceil(footprint), vec2(8.0)));
+        vec2 texelStep = footprint / vec2(count);
+        vec2 first = v_texCoord * vec2(size) - 0.5 * footprint + 0.5 * texelStep;
+        int worst = 0;
+        for (int y = 0; y < count.y; y++) {
+          for (int x = 0; x < count.x; x++) {
+            ivec2 at = clamp(ivec2(floor(first + vec2(x, y) * texelStep)), ivec2(0), size - 1);
+            highp uvec3 bits = floatBitsToUint(texelFetch(u_texture, at, 0).rgb);
+            for (int c = 0; c < 3; c++) {
+              highp uint magnitude = bits[c] & 0x7fffffffu;
+              int defect = 0;
+              if (magnitude > 0x7f800000u) defect = 3;
+              else if (magnitude == 0x7f800000u) defect = 2;
+              else if (magnitude != 0u && bits[c] != magnitude) defect = 1;
+              if (defect == 1 && !u_negativePixelsEnabled) defect = 0;
+              if (defect > 1 && !u_invalidPixelsEnabled) defect = 0;
+              worst = max(worst, defect);
+            }
+          }
+        }
+        return worst;
+      }
+
       // Bayer 8x8 dither matrix (normalized to [0,1] range)
       // The 8x8 Bayer matrix values divided by 64
       float bayerDither8x8(ivec2 pos) {
@@ -1908,6 +1942,16 @@
           if (u_zebraLowEnabled && zLuma <= u_zebraLowThreshold) {
             float stripe = mod(pixelPos.x - pixelPos.y + u_zebraTime, 12.0);
             if (stripe < 6.0) { color.rgb = mix(color.rgb, vec3(0.3, 0.3, 1.0), 0.5); }
+          }
+
+          // 12a. Invalid and negative source values: NaN magenta, infinity yellow,
+          // negative cyan. Warped views sample other texels than v_texCoord says.
+          bool warped = u_perspectiveEnabled == 1 || u_sphericalEnabled == 1;
+          if ((u_invalidPixelsEnabled || u_negativePixelsEnabled) && !warped) {
+            int defect = sourcePixelDefect();
+            if (defect == 3) color = vec4(1.0, 0.0, 1.0, 1.0);
+            else if (defect == 2) color = vec4(1.0, 1.0, 0.0, 1.0);
+            else if (defect == 1) color = vec4(0.0, 1.0, 1.0, 1.0);
           }
         }
 
