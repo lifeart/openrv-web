@@ -1810,236 +1810,203 @@ function validateDeepCompression(compression: EXRCompression, partLabel?: string
   }
 }
 
+/** The part of a deep chunk after its y coordinate. */
+interface DeepChunk {
+  packedCounts: Uint8Array;
+  packedSamples: Uint8Array;
+  unpackedSize: number;
+}
+
+function readDeepChunk(reader: EXRDataReader): DeepChunk {
+  const countsSize = Number(reader.readUint64());
+  const samplesSize = Number(reader.readUint64());
+  const unpackedSize = Number(reader.readUint64());
+  return {
+    packedCounts: reader.readBytes(countsSize),
+    packedSamples: reader.readBytes(samplesSize),
+    unpackedSize,
+  };
+}
+
+/** Decompress the sample counts or the samples of a deep chunk. */
+async function decompressDeepData(
+  packed: Uint8Array,
+  compression: EXRCompression,
+  unpackedSize: number,
+): Promise<Uint8Array> {
+  if (compression === EXRCompression.NONE || packed.length >= unpackedSize) {
+    if (packed.length < unpackedSize) throw new DecoderError('EXR', 'Deep data: truncated chunk');
+    return packed;
+  }
+  if (compression !== EXRCompression.RLE) return await decompressZlib(packed, unpackedSize);
+  // Two RLE bytes give at most 128: refuse sizes that cannot be true before allocating
+  if (unpackedSize > packed.length * 64) throw new DecoderError('EXR', 'Deep data: invalid chunk size');
+  return decompressRLE(packed, unpackedSize);
+}
+
 /**
  * Decode a deep scanline EXR image and composite it into a flat RGBA image.
  *
- * Deep scanline data format (per block):
- *   - y coordinate (int32): first scanline Y in block
- *   - packed sample offset table size (uint64): byte count of packed sample count data
- *   - packed data size (uint64): byte count of packed pixel sample data
- *   - unpacked data size (uint64): byte count of unpacked pixel sample data
- *   - sample count table: one int32 per pixel per scanline (cumulative offsets or counts)
- *   - sample data: packed channel data for all samples
+ * Every chunk holds (after the part number of multi-part files):
+ *   - y coordinate (int32) and three sizes (uint64): packed sample counts,
+ *     packed samples, unpacked samples
+ *   - sample counts: one int32 per pixel, cumulative along each line (every
+ *     line starts again from zero)
+ *   - samples: for each line, for each channel in header order, the values of
+ *     all samples of that line from left to right
  *
- * After decompression (if compressed), the sample count table has one int entry
- * per pixel in the block.  These entries are cumulative sample counts: entry[i]
- * gives the total number of samples for pixels 0..i.  The sample data for each
- * pixel starts at count[i-1] (or 0 for the first pixel) and ends at count[i]-1.
- *
- * Each sample has values for every channel in the channel list.  Channels are
- * stored in alphabetical order (as per EXR spec).  Within a single scanline,
- * all samples for all pixels for one channel are contiguous, then the next channel.
- *
- * Compositing: front-to-back Over operator:
+ * Samples are composited front to back (by Z, then ZBack) with the Over
+ * operator; colors are premultiplied:
  *   C_out = C_front + (1 - A_front) * C_back
  *   A_out = A_front + (1 - A_front) * A_back
+ * Without an alpha channel every sample is opaque, so the nearest one is shown.
  */
-async function decodeDeepScanlineImage(reader: EXRDataReader, header: EXRHeader): Promise<Float32Array> {
-  const dataWindow = header.dataWindow;
-  const width = dataWindow.xMax - dataWindow.xMin + 1;
-  const height = dataWindow.yMax - dataWindow.yMin + 1;
-
-  // Build channel info - channels are sorted alphabetically in EXR
-  const sortedChannels = [...header.channels].sort((a, b) => a.name.localeCompare(b.name));
-
-  // Find RGBA channel indices in the sorted channel list, skipping UINT channels
-  let rIdx = -1,
-    gIdx = -1,
-    bIdx = -1,
-    aIdx = -1;
-  for (const [i, ch] of sortedChannels.entries()) {
-    if (ch.pixelType === EXRPixelType.UINT) continue;
-    const name = ch.name;
-    if (name === 'R') rIdx = i;
-    else if (name === 'G') gIdx = i;
-    else if (name === 'B') bIdx = i;
-    else if (name === 'A') aIdx = i;
-  }
-
-  // Support Y (grayscale) channel
-  let yIdx = -1;
-  if (rIdx === -1) {
-    for (const [i, ch] of sortedChannels.entries()) {
-      if (ch.pixelType === EXRPixelType.UINT) continue;
-      if (ch.name === 'Y') {
-        yIdx = i;
-        break;
-      }
-    }
-  }
-
-  // Calculate bytes per sample for each channel
-  const channelByteSizes = sortedChannels.map((ch) => (ch.pixelType === EXRPixelType.HALF ? 2 : 4));
-  const bytesPerSample = channelByteSizes.reduce((sum, b) => sum + b, 0);
-
-  // Output: 4-channel RGBA float
-  const numOutputChannels = 4;
-  const output = new Float32Array(width * height * numOutputChannels);
-
-  // Initialize alpha to 1 if no A channel is present (opaque output)
-  if (aIdx === -1) {
-    for (let i = 3; i < output.length; i += 4) {
-      output[i] = 1.0;
-    }
-  }
-
-  // Lines per block depends on compression
+async function decodeDeepScanlineImage(
+  reader: EXRDataReader,
+  header: EXRHeader,
+  channelMapping: Map<string, string>,
+  part?: { index: number; offsets: bigint[] },
+): Promise<DecodedPixels> {
+  const { xMin, yMin, xMax, yMax } = header.dataWindow;
+  const width = xMax - xMin + 1;
+  const height = yMax - yMin + 1;
   const linesPerBlock = getLinesPerBlock(header.compression);
-  const numBlocks = Math.ceil(height / linesPerBlock);
+  const output = new Float32Array(width * height * 4);
+  const log = new BlockLog(countScanlineBlocks(header));
 
-  // Read offset table
-  const offsets: bigint[] = [];
-  for (let i = 0; i < numBlocks; i++) {
-    offsets.push(reader.readUint64());
-  }
+  const mapping = resolveOutputMapping(header, channelMapping);
+  const alphaName = mapping.get('A') ?? 'A';
+  const bytesPerSample = header.channels.reduce((sum, ch) => sum + pixelTypeSize(ch.pixelType), 0);
 
-  // Read each deep scanline block
-  for (let blockIdx = 0; blockIdx < numBlocks; blockIdx++) {
-    const y = reader.readInt32(); // Y coordinate of first scanline in block
-    const packedSampleOffsetsSize = Number(reader.readUint64()); // packed size of sample count table
-    const packedDataSize = Number(reader.readUint64()); // packed size of sample data
-    const unpackedDataSize = Number(reader.readUint64()); // unpacked size of sample data
-
-    // Lines are identified by the chunk's own y (DECREASING_Y stores the last block first)
-    const blockLines = Math.max(0, Math.min(linesPerBlock, dataWindow.yMax - y + 1));
-    const pixelsInBlock = blockLines * width;
-
-    // Read packed sample count table
-    const packedSampleCounts = reader.readBytes(packedSampleOffsetsSize);
-
-    // Read packed sample data
-    const packedSampleData = reader.readBytes(packedDataSize);
-
-    // Decompress sample count table (always 4 bytes per pixel - int32)
-    const uncompressedCountSize = pixelsInBlock * 4;
-    let sampleCountBytes: Uint8Array;
-    if (header.compression === EXRCompression.NONE || packedSampleCounts.length >= uncompressedCountSize) {
-      sampleCountBytes = packedSampleCounts;
-    } else if (header.compression === EXRCompression.ZIPS || header.compression === EXRCompression.ZIP) {
-      sampleCountBytes = await decompressZlib(packedSampleCounts, uncompressedCountSize);
-    } else if (header.compression === EXRCompression.RLE) {
-      sampleCountBytes = decompressRLE(packedSampleCounts, uncompressedCountSize);
-    } else {
-      throw new DecoderError('EXR', `Unsupported compression for deep data: ${header.compression}`);
+  const decodeChunk = async (y: number, chunk: DeepChunk): Promise<void> => {
+    if (y < yMin || y > yMax) {
+      throw new DecoderError('EXR', `Scanline chunk y=${y} outside data window [${yMin}, ${yMax}]`);
     }
+    const lines = Math.min(linesPerBlock, yMax - y + 1);
+    const countBytes = await decompressDeepData(chunk.packedCounts, header.compression, lines * width * 4);
+    const counts = new DataView(countBytes.buffer, countBytes.byteOffset, countBytes.byteLength);
 
-    // Parse cumulative sample counts
-    const countView = new DataView(sampleCountBytes.buffer, sampleCountBytes.byteOffset, sampleCountBytes.byteLength);
-    const cumulativeCounts = new Uint32Array(pixelsInBlock);
-    for (let i = 0; i < pixelsInBlock; i++) {
-      cumulativeCounts[i] = countView.getUint32(i * 4, true);
-    }
-
-    // Total number of samples in this block
-    const totalSamples = pixelsInBlock > 0 ? (cumulativeCounts[pixelsInBlock - 1] ?? 0) : 0;
-
-    if (totalSamples === 0) {
-      // No samples in this block - output stays at zero (transparent)
-      continue;
-    }
-
-    // Decompress sample data
-    let sampleData: Uint8Array;
-    if (header.compression === EXRCompression.NONE || packedSampleData.length >= unpackedDataSize) {
-      sampleData = packedSampleData;
-    } else if (header.compression === EXRCompression.ZIPS || header.compression === EXRCompression.ZIP) {
-      sampleData = await decompressZlib(packedSampleData, unpackedDataSize);
-    } else if (header.compression === EXRCompression.RLE) {
-      sampleData = decompressRLE(packedSampleData, unpackedDataSize);
-    } else {
-      throw new DecoderError('EXR', `Unsupported compression for deep data: ${header.compression}`);
-    }
-
-    const sampleView = new DataView(sampleData.buffer, sampleData.byteOffset, sampleData.byteLength);
-
-    // Process each scanline in the block
-    for (let line = 0; line < blockLines; line++) {
-      const outputY = y - dataWindow.yMin + line;
-      if (outputY < 0 || outputY >= height) continue;
-
+    let totalSamples = 0;
+    for (let line = 0; line < lines; line++) {
+      let previous = 0;
       for (let x = 0; x < width; x++) {
-        const pixelIndexInBlock = line * width + x;
-
-        // Get sample range for this pixel
-        const sampleEnd = cumulativeCounts[pixelIndexInBlock] ?? 0;
-        const sampleStart = pixelIndexInBlock > 0 ? (cumulativeCounts[pixelIndexInBlock - 1] ?? 0) : 0;
-        const numSamples = sampleEnd - sampleStart;
-
-        if (numSamples === 0) continue;
-
-        // Composite samples front-to-back using the Over operator
-        let compR = 0,
-          compG = 0,
-          compB = 0,
-          compA = 0;
-
-        for (let s = 0; s < numSamples; s++) {
-          const sampleOffset = (sampleStart + s) * bytesPerSample;
-
-          // Read sample values for each channel
-          let sR = 0,
-            sG = 0,
-            sB = 0,
-            sA = 1.0;
-          let channelByteOffset = sampleOffset;
-
-          for (let ci = 0; ci < sortedChannels.length; ci++) {
-            let value: number;
-            if (sortedChannels[ci]?.pixelType === EXRPixelType.HALF) {
-              if (channelByteOffset + 2 <= sampleData.length) {
-                const h = sampleView.getUint16(channelByteOffset, true);
-                value = halfToFloat(h);
-              } else {
-                value = 0;
-              }
-              channelByteOffset += 2;
-            } else {
-              if (channelByteOffset + 4 <= sampleData.length) {
-                value = sampleView.getFloat32(channelByteOffset, true);
-              } else {
-                value = 0;
-              }
-              channelByteOffset += 4;
-            }
-
-            if (ci === rIdx) sR = value;
-            else if (ci === gIdx) sG = value;
-            else if (ci === bIdx) sB = value;
-            else if (ci === aIdx) sA = value;
-            else if (ci === yIdx) {
-              sR = value;
-              sG = value;
-              sB = value;
-            }
-          }
-
-          // Clamp sample alpha to [0,1] to prevent incorrect compositing from non-conforming data
-          sA = Math.max(0, Math.min(1, sA));
-
-          // Front-to-back Over compositing (assumes pre-multiplied alpha)
-          const oneMinusA = 1.0 - compA;
-          compR += oneMinusA * sR;
-          compG += oneMinusA * sG;
-          compB += oneMinusA * sB;
-          compA += oneMinusA * sA;
-
-          // Early out if fully opaque
-          if (compA >= 1.0) {
-            compA = 1.0;
-            break;
-          }
-        }
-
-        const dstIdx = (outputY * width + x) * numOutputChannels;
-        output[dstIdx] = compR;
-        output[dstIdx + 1] = compG;
-        output[dstIdx + 2] = compB;
-        output[dstIdx + 3] = aIdx >= 0 ? compA : 1.0;
+        const end = counts.getInt32((line * width + x) * 4, true);
+        if (end < previous) throw new DecoderError('EXR', 'Deep data: invalid sample counts');
+        previous = end;
       }
+      totalSamples += previous;
     }
+    if (totalSamples * bytesPerSample !== chunk.unpackedSize) {
+      throw new DecoderError('EXR', 'Deep data: sample counts do not match the sample data');
+    }
+
+    const sampleBytes = await decompressDeepData(chunk.packedSamples, header.compression, chunk.unpackedSize);
+    const samples = new DataView(sampleBytes.buffer, sampleBytes.byteOffset, sampleBytes.byteLength);
+
+    let pos = 0;
+    for (let line = 0; line < lines; line++) {
+      const lineSamples = counts.getInt32((line * width + width - 1) * 4, true);
+      // Values of every channel that is needed, for all samples of the line
+      const values = new Map<string, Float32Array>();
+      const needed = new Set([...mapping.values(), alphaName, 'Z', 'ZBack']);
+      for (const ch of header.channels) {
+        if (needed.has(ch.name) && ch.pixelType !== EXRPixelType.UINT) {
+          values.set(ch.name, readSampleRow(samples, pos, lineSamples, ch.pixelType));
+        }
+        pos += lineSamples * pixelTypeSize(ch.pixelType);
+      }
+
+      const rowStart = (y - yMin + line) * width * 4;
+      compositeDeepLine(
+        (x) => counts.getInt32((line * width + x) * 4, true),
+        ['R', 'G', 'B'].map((output) => values.get(mapping.get(output) ?? '')),
+        values.get(alphaName),
+        values.get('Z'),
+        values.get('ZBack'),
+        output.subarray(rowStart, rowStart + width * 4),
+      );
+    }
+  };
+
+  const offsets = part?.offsets ?? [];
+  if (!part) {
+    for (let i = 0; i < log.total; i++) offsets.push(reader.readUint64());
+  }
+  const useOffsets = offsets.length === log.total && isOffsetTableUsable(offsets, 0, reader.byteLength);
+
+  const MAX_CHUNKS = log.total * 1024 * 2; // generous upper bound for interleaved parts
+  let chunksRead = 0;
+  let read = 0;
+  while (read < log.total) {
+    if (++chunksRead > MAX_CHUNKS) {
+      throw new DecoderError('EXR', 'Too many chunks read while seeking target part, file may be corrupt');
+    }
+    if (useOffsets) reader.position = Number(offsets[read] ?? 0n);
+    let y: number;
+    let chunk: DeepChunk;
+    try {
+      const isOurs = !part || reader.readInt32() === part.index;
+      y = reader.readInt32();
+      if (isOurs || useOffsets) read++;
+      chunk = readDeepChunk(reader);
+      if (!isOurs) continue;
+    } catch (error) {
+      log.fail(error);
+      if (useOffsets) continue;
+      break; // without offsets there is no way to find the next chunk
+    }
+    await decodeScanlineBlock(header, log, y, () => decodeChunk(y, chunk));
   }
 
-  return output;
+  const blockSize = linesPerBlock * width * 4;
+  const damage = log.finish((i) => output.fill(0, i * blockSize, (i + 1) * blockSize));
+  return { data: output, damage };
+}
+
+/** Read `count` consecutive HALF or FLOAT values. */
+function readSampleRow(view: DataView, pos: number, count: number, pixelType: EXRPixelType): Float32Array {
+  const row = new Float32Array(count);
+  if (pixelType === EXRPixelType.HALF) {
+    const half = getHalfToFloatTable();
+    for (let i = 0; i < count; i++) row[i] = half[view.getUint16(pos + i * 2, true)] ?? 0;
+  } else {
+    for (let i = 0; i < count; i++) row[i] = view.getFloat32(pos + i * 4, true);
+  }
+  return row;
+}
+
+/** Composite the samples of one line into RGBA. `sampleEnd(x)` is the end of pixel x's samples. */
+function compositeDeepLine(
+  sampleEnd: (x: number) => number,
+  colors: (Float32Array | undefined)[],
+  alpha: Float32Array | undefined,
+  z: Float32Array | undefined,
+  zBack: Float32Array | undefined,
+  out: Float32Array,
+): void {
+  const order: number[] = [];
+  let start = 0;
+  for (let x = 0; x * 4 < out.length; x++) {
+    const end = sampleEnd(x);
+    order.length = 0;
+    for (let s = start; s < end; s++) order.push(s);
+    start = end;
+    if (z && order.length > 1) {
+      // Sorting is stable, so samples at the same depth keep their order
+      order.sort((a, b) => (z[a] ?? 0) - (z[b] ?? 0) || (zBack ? (zBack[a] ?? 0) - (zBack[b] ?? 0) : 0));
+    }
+
+    const at = x * 4;
+    let covered = 0;
+    for (const s of order) {
+      if (covered >= 1) break;
+      const visible = 1 - covered;
+      for (let c = 0; c < 3; c++) out[at + c] = (out[at + c] ?? 0) + visible * (colors[c]?.[s] ?? 0);
+      // Clamped: an alpha above 1 would make the next samples negative
+      covered += visible * (alpha ? Math.max(0, Math.min(1, alpha[s] ?? 0)) : 1);
+    }
+    out[at + 3] = Math.min(1, covered);
+  }
 }
 
 /**
@@ -2137,7 +2104,11 @@ async function decodeSinglePart(
   if (isDeepScanline) {
     validateDeepCompression(header.compression);
 
-    const rawData = await decodeDeepScanlineImage(reader, header);
+    const { data: rawData, damage } = await decodeDeepScanlineImage(
+      reader,
+      header,
+      resolveChannelMapping(header, options),
+    );
 
     const uncropped = applyUncrop(rawData, header.dataWindow, header.displayWindow);
 
@@ -2151,6 +2122,7 @@ async function decodeSinglePart(
       header,
       layers,
       decodedLayer: options?.layer,
+      damage,
     };
   }
 
@@ -2350,9 +2322,10 @@ async function decodeMultiPart(
   let damage: EXRDamage | undefined;
   if (isDeepScanlinePart) {
     validateDeepCompression(selectedHeader.compression, partLabel);
-    // For deep scanline in multi-part, we need to use the offset table to find the data
-    // and handle the part number prefix. For now, use the positioned reader.
-    rawData = await decodeDeepScanlineImage(reader, selectedHeader);
+    ({ data: rawData, damage } = await decodeDeepScanlineImage(reader, selectedHeader, channelMapping, {
+      index: partIndex,
+      offsets: selectedOffsets,
+    }));
   } else if (isTiledPart) {
     ({ data: rawData, damage } = await decodeTiledImage(reader, selectedHeader, channelMapping, partIndex));
   } else {

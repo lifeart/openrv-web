@@ -4964,7 +4964,7 @@ describe('EXR Tiled Image Support', () => {
      *   unpackedDataSize (uint64), sample_count_table, sample_data
      *
      * Sample count table: cumulative counts per pixel (int32 each)
-     * Sample data: for each pixel's samples, channel data in alphabetical channel order
+     * Sample data: for each line, for each channel (alphabetical), the samples of all pixels
      */
     function createDeepScanlineEXR(options: {
       width?: number;
@@ -5157,20 +5157,17 @@ describe('EXR Tiled Image Support', () => {
         let sampleByteOffset = 0;
 
         for (let line = 0; line < blockLines; line++) {
-          for (let x = 0; x < width; x++) {
-            const iy = y + line;
-            const numSamples = sampleCounts[iy]![x]!;
-            const pixelSamples = sampleData[iy]![x]!;
-
-            for (let s = 0; s < numSamples; s++) {
-              const sampleValues = pixelSamples[s]!;
-              // Write channel values in channel list order (alphabetical)
-              for (let ci = 0; ci < channels.length; ci++) {
+          // One channel after another, each with all samples of the line
+          for (let ci = 0; ci < channels.length; ci++) {
+            for (let x = 0; x < width; x++) {
+              const pixelSamples = sampleData[y + line]![x]!;
+              for (let s = 0; s < sampleCounts[y + line]![x]!; s++) {
+                const value = pixelSamples[s]![ci] ?? 0;
                 if (pixelType === EXRPixelType.FLOAT) {
-                  sampleView.setFloat32(sampleByteOffset, sampleValues[ci] ?? 0, true);
+                  sampleView.setFloat32(sampleByteOffset, value, true);
                   sampleByteOffset += 4;
                 } else {
-                  sampleView.setUint16(sampleByteOffset, floatToHalf(sampleValues[ci] ?? 0), true);
+                  sampleView.setUint16(sampleByteOffset, floatToHalf(value), true);
                   sampleByteOffset += 2;
                 }
               }

@@ -35,6 +35,7 @@ OpenEXR is the industry-standard HDR image format for VFX, developed by Industri
 - **Damaged or unfinished files**: scanline and tiled images show every block that can be read, for example while a render is still being written. The missing area is transparent black, and a message says how much of the image is missing. A file without one readable block is refused
 - **Multi-layer AOV selection**: EXR files containing multiple render passes (beauty, diffuse, specular, depth, normals, etc.) can be viewed layer by layer. The decoder exposes layer information and supports channel remapping (`EXRChannelRemapping`). Vector layers such as `N.X/Y/Z` or `motion.u/v` map to R, G, B in component order and skip the color primaries conversion. UINT channels are not decoded
 - **Data/display window**: OpenEXR's data window (actual pixel extent) and display window (intended viewing area) are respected, with correct offset and cropping applied
+- **Deep images**: deep scanline images, alone or as a part of a multi-part file, are composited front to back by depth (`Z`, then `ZBack`) into a flat picture. Without an alpha channel the nearest sample is shown. Deep tiled images are not supported
 - **Multi-view EXR**: Stereo and multi-view EXR files are parsed by `MultiViewEXR.ts`, which extracts view names, maps channels to views, and enables per-view decoding. View names follow the OpenEXR convention (e.g., `left`, `right`)
 
 **Magic number**: `0x01312f76` (little-endian 32-bit integer at offset 0)

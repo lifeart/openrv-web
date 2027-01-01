@@ -5642,3 +5642,11 @@ A subsequent review preferred structural enforcement over a runtime warning, on 
 **Tests added**: files written by the OpenEXR library with the pixels that it decodes from them (`scripts/generate-exr-lossy-fixtures.py`), codec unit tests, and truncated, unfinished and corrupt files for scanline, tiled and multi-part images.
 
 **Known differences**: in lossy DWA channels about 0.2% of the samples differ from OpenEXR by one rounding step. B44 matches exactly.
+
+## Issue #608: Deep EXR images were shown as noise
+
+**Root cause** (`EXRDecoder.ts`, `decodeDeepScanlineImage`): the decoder expected the channels of one sample next to each other. OpenEXR stores a line channel by channel, each with all samples of that line, so colors were read from alpha and depth data and real files gave noise and NaN. Sample counts were taken as cumulative over the block instead of the line (wrong for ZIP, 16 lines per block), samples were composited in file order instead of by depth, channels were sorted by locale instead of file order, and deep parts of multi-part files failed because their part number was not skipped. The tests built files with the same wrong layout.
+
+**Fix**: the chunk layout follows the OpenEXR file format, samples are sorted by `Z` and `ZBack` before compositing, layer selection works for deep images, multi-part files use the offset table of the part, and lines that cannot be read are reported as damage like in flat images.
+
+**Tests added**: deep files written by the OpenEXR library with unsorted samples (`scripts/generate-exr-deep-fixtures.py`): no compression, RLE, ZIPS, a layer, no alpha, a multi-part file and a truncated file.
