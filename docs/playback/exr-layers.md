@@ -33,7 +33,15 @@ When a multi-layer EXR file is loaded, a layer selection dropdown appears in the
 
 Select a layer from the dropdown to view that render pass. The viewer updates immediately to display the selected layer's data. Single-channel layers (such as depth or alpha) are displayed as grayscale.
 
-The layer selection dropdown only appears for multi-layer EXR files. Standard RGB/RGBA EXR files display normally without the dropdown.
+The layer selection dropdown only appears for EXR files with more than one layer. Standard RGB/RGBA EXR files display normally without the dropdown.
+
+What counts as a layer:
+
+- `R`, `G`, `B`, `A` and luminance/chroma channels without a layer name form the layer **RGBA**.
+- Any other channel without a layer name, such as `Z` or an object ID, is a layer of its own.
+- In a multi-part file, the layers of every part are listed. They are named after the part, followed by the layer name when the part holds several (`depth`, `tech.N`, `tech.P`). Deep tiled parts are left out because they cannot be shown.
+
+The first entry is what the viewer shows when a file is opened: RGBA if there is one, otherwise the layer whose name looks like the finished image (`beauty`, `Combined`, `rgba`...), then any colour layer, then whatever the file has. Multi-part files open on the first part with a picture. This is how files with named layers only, like the multilayer files from Blender, and files with just a depth channel open.
 
 ## Channel Remapping
 
@@ -44,7 +52,9 @@ For multi-layer EXR files, OpenRV Web maps layer channels to the display RGBA ch
 - A single-channel layer maps to all three display RGB channels (grayscale display)
 - A vector layer maps its components in order: `N.X`, `N.Y`, `N.Z` or `motion.u`, `motion.v` to Red, Green, Blue. Other names map in file order, the first three channels
 - Such data layers skip the conversion from the file's color primaries, so their values stay as stored
-- A layer without displayable channels (UINT only) is refused instead of showing the main image
+- Integer (UINT) channels such as object IDs are shown as numbers. Read them with the pixel probe: most IDs are far above 1 and look white. IDs above 16,777,216 are rounded, because the image is stored as 32-bit float
+- An alpha channel without any color is shown as a grayscale matte
+- In a deep image, depth and ID layers hold the value of the nearest sample instead of a mix
 
 Custom channel remapping is available through the `setChannelRemapping()` API for advanced workflows. This allows mapping arbitrary EXR channels to the display channels -- for example, mapping `specular.R` to Red and `diffuse.G` to Green.
 

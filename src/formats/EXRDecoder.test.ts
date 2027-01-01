@@ -734,14 +734,17 @@ describe('EXRDecoder', () => {
       expect(result.data).toBeInstanceOf(Float32Array);
     });
 
-    it('EXR-U102: should reject EXR with no recognized channels', async () => {
+    it('EXR-U102: should show a layer when there are no main channels', async () => {
       const buffer = createTestEXR({
         width: 2,
         height: 2,
         channels: ['Z', 'velocity.X', 'velocity.Y'],
       });
 
-      await expect(decodeEXR(buffer)).rejects.toThrow('No supported channels');
+      const result = await decodeEXR(buffer);
+      expect(result.layers?.map((l) => l.name)).toEqual(['velocity', 'Z']);
+      expect(result.decodedLayer).toBe('velocity');
+      expect(result.isData).toBe(true);
     });
   });
 
@@ -781,17 +784,11 @@ describe('EXRDecoder', () => {
   });
 
   describe('corner cases - UINT pixel type', () => {
-    it('EXR-U130: should reject file with only UINT channels', async () => {
-      // A file where ALL channels are UINT should fail with a clear error
-      const buffer = createTestEXRWithUINT();
-      await expect(decodeEXR(buffer)).rejects.toThrow(/All channels are UINT pixel type/);
-    });
-
     it('EXR-U130b: should decode file with mixed UINT and FLOAT channels', async () => {
       // A file with some UINT and some FLOAT channels should decode the FLOAT channels
       const buffer = createTestEXRWithMixedUINTAndFloat();
       const result = await decodeEXR(buffer);
-      // Should succeed - FLOAT R,G,B channels decoded, UINT objectId channel skipped
+      // Should succeed - FLOAT R,G,B channels decoded, UINT objectId is a layer of its own
       expect(result.width).toBe(2);
       expect(result.height).toBe(2);
       expect(result.channels).toBe(4);
@@ -800,7 +797,7 @@ describe('EXRDecoder', () => {
       expect(result.data[1]).toBeCloseTo(0.5, 1); // G at (0,0)
     });
 
-    it('EXR-U130c: should list UINT channels in header but not decode them', async () => {
+    it('EXR-U130c: should list UINT channels in header but not mix them into the colours', async () => {
       // UINT channels should appear in header.channels (they're valid EXR) but not affect output
       const buffer = createTestEXRWithMixedUINTAndFloat();
       const result = await decodeEXR(buffer);
@@ -810,6 +807,9 @@ describe('EXRDecoder', () => {
       expect(channelNames).toContain('R');
       expect(channelNames).toContain('G');
       expect(channelNames).toContain('B');
+
+      const ids = await decodeEXR(buffer, { layer: 'objectId' });
+      expect(Array.from(ids.data.slice(0, 4))).toEqual([42, 42, 42, 1]);
     });
   });
 
@@ -1518,11 +1518,9 @@ describe('EXRDecoder', () => {
       expect([...resolveChannelMapping(header, { layer: 'fog' }).values()]).toEqual(['fog.Y', 'fog.Y', 'fog.Y']);
     });
 
-    it('EXR-U169b: should refuse a layer it cannot show instead of showing the beauty', () => {
-      const header = createTestHeader(['R', 'G', 'B', 'id.object']);
-      header.channels[3]!.pixelType = EXRPixelType.UINT;
+    it('EXR-U169b: should refuse a layer the file does not have instead of showing the beauty', () => {
+      const header = createTestHeader(['R', 'G', 'B', 'diffuse.R']);
 
-      expect(() => resolveChannelMapping(header, { layer: 'id' })).toThrow(/Layer 'id'/);
       expect(() => resolveChannelMapping(header, { layer: 'missing' })).toThrow(/Layer 'missing'/);
     });
   });
@@ -1823,118 +1821,6 @@ function createEXRWithoutAttribute(skipAttribute: string): ArrayBuffer {
     pos += part.length;
   }
   return result.buffer;
-}
-
-/**
- * Helper to create an EXR with UINT pixel type (unsupported)
- */
-function createTestEXRWithUINT(): ArrayBuffer {
-  const parts: Uint8Array[] = [];
-  let _offset = 0;
-
-  function writeUint32(value: number): void {
-    const buf = new Uint8Array(4);
-    const view = new DataView(buf.buffer);
-    view.setUint32(0, value, true);
-    parts.push(buf);
-    _offset += 4;
-  }
-
-  function writeInt32(value: number): void {
-    const buf = new Uint8Array(4);
-    const view = new DataView(buf.buffer);
-    view.setInt32(0, value, true);
-    parts.push(buf);
-    _offset += 4;
-  }
-
-  function writeUint8(value: number): void {
-    parts.push(new Uint8Array([value]));
-    _offset += 1;
-  }
-
-  function writeString(str: string): void {
-    const encoder = new TextEncoder();
-    const bytes = encoder.encode(str);
-    parts.push(bytes);
-    parts.push(new Uint8Array([0]));
-    _offset += bytes.length + 1;
-  }
-
-  function writeFloat32(value: number): void {
-    const buf = new Uint8Array(4);
-    const view = new DataView(buf.buffer);
-    view.setFloat32(0, value, true);
-    parts.push(buf);
-    _offset += 4;
-  }
-
-  // Magic number
-  writeUint32(EXR_MAGIC);
-  writeUint32(2);
-
-  // channels attribute with UINT pixel type (type 0)
-  writeString('channels');
-  writeString('chlist');
-  const channelListSize = 1 + 1 + 1 + 4 + 1 + 3 + 4 + 4; // 'R' + null + struct
-  writeInt32(channelListSize);
-  writeString('R');
-  writeInt32(EXRPixelType.UINT); // UINT type (0) - not supported
-  writeUint8(0);
-  writeUint8(0);
-  writeUint8(0);
-  writeUint8(0);
-  writeInt32(1);
-  writeInt32(1);
-  writeUint8(0);
-
-  // compression
-  writeString('compression');
-  writeString('compression');
-  writeInt32(1);
-  writeUint8(EXRCompression.NONE);
-
-  // dataWindow
-  writeString('dataWindow');
-  writeString('box2i');
-  writeInt32(16);
-  writeInt32(0);
-  writeInt32(0);
-  writeInt32(1);
-  writeInt32(1);
-
-  // displayWindow
-  writeString('displayWindow');
-  writeString('box2i');
-  writeInt32(16);
-  writeInt32(0);
-  writeInt32(0);
-  writeInt32(1);
-  writeInt32(1);
-
-  // lineOrder
-  writeString('lineOrder');
-  writeString('lineOrder');
-  writeInt32(1);
-  writeUint8(0);
-
-  // pixelAspectRatio
-  writeString('pixelAspectRatio');
-  writeString('float');
-  writeInt32(4);
-  writeFloat32(1.0);
-
-  // End of header
-  writeUint8(0);
-
-  const totalLengthUINT = parts.reduce((sum, p) => sum + p.length, 0);
-  const resultUINT = new Uint8Array(totalLengthUINT);
-  let posUINT = 0;
-  for (const part of parts) {
-    resultUINT.set(part, posUINT);
-    posUINT += part.length;
-  }
-  return resultUINT.buffer;
 }
 
 /**

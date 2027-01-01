@@ -5650,3 +5650,28 @@ A subsequent review preferred structural enforcement over a runtime warning, on 
 **Fix**: the chunk layout follows the OpenEXR file format, samples are sorted by `Z` and `ZBack` before compositing, layer selection works for deep images, multi-part files use the offset table of the part, and lines that cannot be read are reported as damage like in flat images.
 
 **Tests added**: deep files written by the OpenEXR library with unsorted samples (`scripts/generate-exr-deep-fixtures.py`): no compression, RLE, ZIPS, a layer, no alpha, a multi-part file and a truncated file.
+
+## Issue #609: Canon CR2 files did not show their preview
+
+**Root cause** (`RAWPreviewDecoder.ts`): the preview was chosen by size in bytes. A CR2 also stores its sensor data as a lossless 14-bit JPEG, which is larger than the preview but cannot be shown by a browser, so the file failed to open. On an EOS 7D file the 19 MB sensor stream was chosen instead of the 2 MB, 5184x3456 preview.
+
+**Fix**: the JPEG frame header is read. Only baseline, extended and progressive JPEG with 8 bits count, and the one with the most pixels wins. Two related gaps are closed as well: the camera orientation is written into a preview that has no EXIF data of its own, and ISO, exposure time, aperture and focal length are read from the EXIF IFD, where cameras store them.
+
+**Tests added**: `RAW-T020` to `RAW-T025` in `RAWPreviewDecoder.test.ts`.
+
+---
+
+## Issue #610: EXR files without plain R, G, B channels did not open
+
+**Root cause** (`EXRDecoder.ts`):
+- Only channels named `R`, `G`, `B`, `A` or `Y` were shown by default. A file where every channel belongs to a named layer (Blender's multilayer files), or one with just `Z`, failed with "No supported channels found".
+- In a multi-part file only the first part could be opened from the interface, and the file failed when that part held no colors.
+- `Z` next to R, G, B was listed inside the RGBA layer, so there was no way to show it.
+- UINT channels were skipped, and a file with nothing else was refused.
+- A layer also took the channels of the layers below it: `beauty.spec.R` could replace `beauty.R`.
+
+**Fix**: channels without a layer name that are not colors are layers of their own, all parts are listed as layers, and the layer that looks most like the finished image is shown first. UINT samples are read as numbers in scanline, tiled and deep images. Data layers of deep images take the nearest sample. An alpha channel on its own is shown as gray. The layer menu follows the order of the decoder instead of assuming an "RGBA" entry.
+
+**Tests added**: `EXRLayers.reference.test.ts` with files from the OpenEXR library (`scripts/generate-exr-layer-fixtures.py`), `EXR-DEEPREF-006`, `CH-071b`.
+
+**Verification**: the default picture of all 97 files in openexr-images is unchanged. Every layer of five of them, 27 in all, equals the values the OpenEXR library reads.

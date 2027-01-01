@@ -752,6 +752,20 @@ describe('EXR Layer Support', () => {
       expect(layerButton.style.color).toBe('var(--accent-primary)');
     });
 
+    it('CH-071b: the first layer is the default one in a file without main channels', () => {
+      control.setEXRLayers([
+        { name: 'Combined', channels: ['R', 'G', 'B'], fullChannelNames: ['Combined.R', 'Combined.G', 'Combined.B'] },
+        { name: 'Depth', channels: ['Z'], fullChannelNames: ['Depth.Z'] },
+      ]);
+      const button = document.querySelector('[data-testid="exr-layer-button"]') as HTMLButtonElement;
+      expect(button.textContent).toContain('Combined');
+      expect(button.style.color).not.toBe('var(--accent-primary)');
+
+      control.setEXRLayer('Depth');
+      expect(button.textContent).toContain('Depth');
+      expect(button.style.color).toBe('var(--accent-primary)');
+    });
+
     it('CH-072: should escape HTML in layer names to prevent XSS', () => {
       const maliciousName = '<img src=x onerror=alert(1)>';
       const layers: EXRLayerInfo[] = [
