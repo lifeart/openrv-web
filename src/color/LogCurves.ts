@@ -5,6 +5,8 @@
  * functions for common camera recording formats.
  */
 
+import { logC4Decode, logC4Encode } from './TransferFunctions';
+
 /**
  * Log curve parameters and conversion functions
  */
@@ -19,6 +21,9 @@ export interface LogCurveParams {
   toLog: (v: number) => number;
 }
 
+/** Scales the Cineon curve so that reference black (95) is 0 and reference white (685) is 1. */
+const CINEON_GAIN = 1 / (1 - Math.pow(10, ((95 - 685) * 0.002) / 0.6));
+
 /**
  * Cineon Film Log (10-bit)
  *
@@ -29,37 +34,13 @@ const CINEON: LogCurveParams = {
   name: 'Cineon Film Log',
   id: 'cineon',
   toLinear: (v: number): number => {
-    // Standard Cineon-to-linear conversion
-    // Based on printing density with reference black at 95 and white at 685 (10-bit)
-    const refBlack = 95.0;
-    const refWhite = 685.0;
-    const displayGamma = 1.7;
-
-    // Convert normalized (0-1) to 10-bit code value
-    const cv = v * 1023.0;
-
-    // Clamp to valid range
-    if (cv <= refBlack) return 0.0;
-
-    // Apply the Cineon log-to-linear formula
-    const relativeCV = (cv - refBlack) / (refWhite - refBlack);
-    const linear = Math.pow(10, (relativeCV - 0.5) * displayGamma);
-
-    return Math.max(0, linear);
+    // Each 10-bit code is 0.002 printing density; 0.6 is the negative's gamma.
+    // Code 95 maps to 0 and code 685 to 1, as in the GPU linearize stage.
+    return CINEON_GAIN * Math.pow(10, ((v * 1023 - 685) * 0.002) / 0.6) - (CINEON_GAIN - 1);
   },
   toLog: (v: number): number => {
-    const refBlack = 95.0;
-    const refWhite = 685.0;
-    const displayGamma = 1.7;
-
-    // Clamp input
-    const linear = Math.max(0.0001, v);
-
-    // Apply linear-to-log formula
-    const relativeCV = Math.log10(linear) / displayGamma + 0.5;
-    const cv = relativeCV * (refWhite - refBlack) + refBlack;
-
-    return cv / 1023.0;
+    const exposure = Math.max((v + CINEON_GAIN - 1) / CINEON_GAIN, 1e-6);
+    return (685 + (Math.log10(exposure) * 0.6) / 0.002) / 1023;
   },
 };
 
@@ -114,35 +95,8 @@ const ARRI_LOGC3: LogCurveParams = {
 const ARRI_LOGC4: LogCurveParams = {
   name: 'ARRI LogC4',
   id: 'arri_logc4',
-  toLinear: (v: number): number => {
-    // LogC4 constants
-    const a = (Math.pow(2, 18) - 16) / 117.45;
-    const b = (16 - 64) / 117.45;
-    const c = 14.0;
-    const s = (7 * Math.log(2) * Math.pow(2, 7 - 14 * 0)) / (a * Math.log(10));
-    const t = (Math.pow(2, 7 - 14 * 0) - b) / a;
-
-    if (v >= 0) {
-      const lin = (Math.pow(2, c * v - 7) - b) / a;
-      return lin;
-    } else {
-      // Linear segment for negative values
-      return s * v + t;
-    }
-  },
-  toLog: (v: number): number => {
-    const a = (Math.pow(2, 18) - 16) / 117.45;
-    const b = (16 - 64) / 117.45;
-    const c = 14.0;
-    const s = (7 * Math.log(2) * Math.pow(2, 7 - 14 * 0)) / (a * Math.log(10));
-    const t = (Math.pow(2, 7 - 14 * 0) - b) / a;
-
-    if (v >= t) {
-      return (Math.log2(a * v + b) + 7) / c;
-    } else {
-      return (v - t) / s;
-    }
-  },
+  toLinear: logC4Decode,
+  toLog: logC4Encode,
 };
 
 /**
@@ -319,12 +273,8 @@ export function buildLogToLinearGLSL(curveId: LogCurveId): string {
     case 'cineon':
       return `
         float logToLinear(float v) {
-          float refBlack = 95.0 / 1023.0;
-          float refWhite = 685.0 / 1023.0;
-          float gamma = 0.6;
-          float offset = 0.0108;
-          float normalized = (v - refBlack) / (refWhite - refBlack);
-          return max(0.0, (pow(10.0, normalized * 0.002 / gamma) - offset) / (1.0 - offset));
+          float gain = 1.0 / (1.0 - pow(10.0, (95.0 - 685.0) * 0.002 / 0.6));
+          return gain * pow(10.0, (v * 1023.0 - 685.0) * 0.002 / 0.6) - (gain - 1.0);
         }
       `;
     case 'viper':
@@ -362,9 +312,14 @@ export function buildLogToLinearGLSL(curveId: LogCurveId): string {
       return `
         float logToLinear(float v) {
           float a = (pow(2.0, 18.0) - 16.0) / 117.45;
-          float b = (16.0 - 64.0) / 117.45;
-          float c = 14.0;
-          return (pow(2.0, c * v - 7.0) - b) / a;
+          float b = 928.0 / 1023.0;
+          float c = 95.0 / 1023.0;
+          if (v >= 0.0) {
+            return (pow(2.0, 14.0 * (v - c) / b + 6.0) - 64.0) / a;
+          }
+          float s = 7.0 * log(2.0) * pow(2.0, 7.0 - 14.0 * c / b) / (a * b);
+          float t = (pow(2.0, 6.0 - 14.0 * c / b) - 64.0) / a;
+          return v * s + t;
         }
       `;
     case 'sony_slog3':

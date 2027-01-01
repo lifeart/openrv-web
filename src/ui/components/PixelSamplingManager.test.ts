@@ -755,6 +755,40 @@ describe('PixelSamplingManager', () => {
       expect(args[8]).toBe(true); // isSource flag
     });
 
+    it('PSM-060b: source mode reads the pixel under the cursor when zoomed in', () => {
+      // Red holds the column and green the row, shown at 8x
+      const image = createMockIPImage(4, 4, 4, 'float32', 1);
+      const arr = image.getTypedArray() as Float32Array;
+      for (let y = 0; y < 4; y++) {
+        for (let x = 0; x < 4; x++) {
+          arr[(y * 4 + x) * 4] = x;
+          arr[(y * 4 + x) * 4 + 1] = y;
+        }
+      }
+      mockPixelProbe.isEnabled.mockReturnValue(true);
+      mockPixelProbe.getSourceMode.mockReturnValue('source');
+      mockPixelProbe.getSampleSize.mockReturnValue(1);
+      const manager = new PixelSamplingManager({
+        ...mockContext,
+        pixelProbe: mockPixelProbe,
+        isHDRRenderActive: vi.fn(() => true),
+        isSDRWebGLRenderActive: vi.fn(() => false),
+        getGLRenderer: vi.fn(() => ({ readPixelFloat: vi.fn(() => new Float32Array(4)) })),
+        getLastHDRBlitFrame: vi.fn(() => null),
+        getLastRenderedImage: vi.fn(() => image),
+        getDisplayDimensions: vi.fn(() => ({ width: 32, height: 32 })),
+        getSourceDimensions: vi.fn(() => ({ width: 4, height: 4 })),
+      } as unknown as ConstructorParameters<typeof PixelSamplingManager>[0]);
+
+      for (let p = 0; p < 32; p++) {
+        mockPixelProbe.updateFromHDRValues.mockClear();
+        const position = { x: p, y: 31 - p };
+        manager.handlePixelProbeData(new Float32Array(4), position, 1, 1, true, false, {} as MouseEvent);
+        const args = mockPixelProbe.updateFromHDRValues.mock.calls[0]!;
+        expect([args[2], args[3]], `position ${p}`).toEqual([Math.floor(p / 8), Math.floor((31 - p) / 8)]);
+      }
+    });
+
     it('PSM-061: falls back to rendered values when IPImage unavailable', () => {
       mockPixelProbe.isEnabled.mockReturnValue(true);
       mockPixelProbe.getSourceMode.mockReturnValue('source');

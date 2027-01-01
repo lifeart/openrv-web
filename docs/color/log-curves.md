@@ -18,7 +18,7 @@ Without proper linearization, all downstream color corrections (exposure, contra
 
 ### Cineon Film Log
 
-The traditional film scanning log encoding used in DPX and Cineon files. Based on printing density with reference black at code value 95 and reference white at 685 (10-bit). Uses a display gamma of 1.7.
+The traditional film scanning log encoding used in DPX and Cineon files. Based on printing density with reference black at code value 95 and reference white at 685 (10-bit). Each code value is 0.002 density, with a negative gamma of 0.6.
 
 ### Thomson Viper Log
 
@@ -30,7 +30,7 @@ The standard log curve for the ARRI ALEXA camera system at Exposure Index 800. L
 
 ### ARRI LogC4
 
-The next-generation log curve for the ARRI ALEXA 35 camera. LogC4 extends the dynamic range beyond LogC3 with a different set of encoding parameters. It uses a base-2 logarithm rather than base-10.
+The next-generation log curve for the ARRI ALEXA 35 camera. LogC4 extends the dynamic range beyond LogC3 with a different set of encoding parameters. It uses a base-2 logarithm rather than base-10. 18% grey is encoded as 0.2784, black as 0.0929 (10-bit code 95), and the maximum code value of 1.0 stands for a scene value of about 470.
 
 ### Sony S-Log3
 

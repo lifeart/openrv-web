@@ -176,7 +176,7 @@ This stage mirrors the `RVLinearize` node from desktop OpenRV. It provides expli
 | Value | Curve | Description |
 |-------|-------|-------------|
 | 0 | None | No log conversion |
-| 1 | Cineon | Standard printing density. Ref black = 95, ref white = 685 (10-bit). Uses `pow(10, (x - refWhite) * 0.002 / 0.6)` |
+| 1 | Cineon | Standard printing density. Ref black = 95, ref white = 685 (10-bit). Uses `pow(10, (x * 1023 - refWhite) * 0.002 / 0.6)`, scaled so that code 95 is 0 and code 685 is 1 |
 | 2 | Thomson Viper | Proprietary log. Ref black = 16, ref white = 1000 (10-bit). Different gamma (0.6) from Cineon |
 | 3 | ARRI LogC3 | EI 800 constants. Piecewise: linear below cut, `pow(10, (x - d) / c)` above |
 
@@ -266,10 +266,10 @@ Beyond the shader-embedded log curves, OpenRV Web provides a comprehensive log c
 
 | Curve | Camera | Key Characteristics |
 |-------|--------|-------------------|
-| Cineon Film Log | Film scanners | 10-bit printing density, ref black 95, ref white 685 |
+| Cineon Film Log | Film scanners | 10-bit printing density, ref black 95 = 0, ref white 685 = 1, same curve as the shader |
 | Thomson Viper | Thomson Viper | Ref black 16, ref white 1000, gamma 0.6 |
 | ARRI LogC3 (EI 800) | ARRI ALEXA | Piecewise log/linear, industry standard |
-| ARRI LogC4 | ARRI ALEXA 35 | Extended dynamic range, 14-stop c parameter |
+| ARRI LogC4 | ARRI ALEXA 35 | Base-2 log with a linear toe, 18% grey at 0.2784, 1.0 = about 470 in linear |
 | Sony S-Log3 | Sony VENICE, FX series | 10-bit code value encoding, 0.19 mid-gray |
 | RED Log3G10 | RED cameras | Wide latitude encoding, 0.01 black offset |
 
@@ -504,6 +504,8 @@ Tone mapping compresses high dynamic range scene-referred values into the displa
 | Drago | 8 | Drago et al. | Adaptive logarithmic mapping with configurable bias |
 
 All operators scale their input by `1/u_hdrHeadroom` and scale the output back, ensuring consistent behavior regardless of the display's peak luminance capability.
+
+All operators output linear light, because the display transfer function follows later. The AgX curve itself is display-encoded, so `tonemapAgX` ends with `pow(x, 2.2)`.
 
 The **Drago** operator is unique in requiring scene statistics (`u_tmDragoLwa` for average luminance, `u_tmDragoLmax` for peak luminance) and provides a configurable bias parameter (default 0.85) for fine-tuning the logarithmic compression.
 

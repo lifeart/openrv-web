@@ -1498,9 +1498,66 @@ describe('EXRDecoder', () => {
       expect(mapping.get('G')).toBe('depth.Z');
       expect(mapping.get('B')).toBe('depth.Z');
     });
+
+    it('EXR-U168: should map vector layers to R, G, B in component order', () => {
+      const header = createTestHeader(['R', 'G', 'B', 'N.X', 'N.Y', 'N.Z', 'motion.u', 'motion.v']);
+
+      expect([...resolveChannelMapping(header, { layer: 'N' })]).toEqual([
+        ['R', 'N.X'],
+        ['G', 'N.Y'],
+        ['B', 'N.Z'],
+      ]);
+      expect([...resolveChannelMapping(header, { layer: 'motion' })]).toEqual([
+        ['R', 'motion.u'],
+        ['G', 'motion.v'],
+      ]);
+    });
+
+    it('EXR-U169: should map unknown channel names in file order and keep luminance layers grey', () => {
+      const header = createTestHeader(['R', 'G', 'B', 'crypto.00', 'crypto.01', 'crypto.02', 'crypto.03', 'fog.Y']);
+
+      expect([...resolveChannelMapping(header, { layer: 'crypto' }).values()]).toEqual([
+        'crypto.00',
+        'crypto.01',
+        'crypto.02',
+      ]);
+      expect([...resolveChannelMapping(header, { layer: 'fog' }).values()]).toEqual(['fog.Y', 'fog.Y', 'fog.Y']);
+    });
+
+    it('EXR-U169b: should refuse a layer it cannot show instead of showing the beauty', () => {
+      const header = createTestHeader(['R', 'G', 'B', 'id.object']);
+      header.channels[3]!.pixelType = EXRPixelType.UINT;
+
+      expect(() => resolveChannelMapping(header, { layer: 'id' })).toThrow(/Layer 'id'/);
+      expect(() => resolveChannelMapping(header, { layer: 'missing' })).toThrow(/Layer 'missing'/);
+    });
   });
 
   describe('decodeEXR with layers', () => {
+    it('EXR-U169c: a motion layer does not decode to the beauty pass', async () => {
+      const buffer = createTestEXR({ channels: ['R', 'G', 'B', 'motion.u', 'motion.v'] });
+      const beauty = await decodeEXR(buffer);
+      const motion = await decodeEXR(buffer, { layer: 'motion' });
+
+      expect(Array.from(motion.data)).not.toEqual(Array.from(beauty.data));
+      expect(motion.data[2]).toBe(0); // no third component
+      expect(motion.data[3]).toBe(1);
+    });
+
+    it('EXR-U169d: data layers keep their values, colour layers keep the file primaries', async () => {
+      const buffer = createTestEXR({ channels: ['R', 'G', 'B', 'N.X', 'N.Y', 'N.Z', 'diffuse.R', 'diffuse.G'] });
+      const ap0 = new Float32Array([0.7347, 0.2653, 0, 1, 0.0001, -0.077, 0.32168, 0.33767]);
+      const load = async (layer?: string) => {
+        const result = await decodeEXR(buffer, { layer });
+        result.header.chromaticities = ap0;
+        return exrToIPImage(result).metadata.chromaticities;
+      };
+
+      expect(await load()).toBeDefined();
+      expect(await load('diffuse')).toBeDefined();
+      expect(await load('N')).toBeUndefined();
+    });
+
     it('EXR-U170: should include layer info in decode result', async () => {
       const buffer = createTestEXR({
         width: 2,

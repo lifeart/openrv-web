@@ -493,7 +493,7 @@ export function tonemapACESChannel(value: number, hdrHeadroom = 1.0): number {
 
 /**
  * AgX tone mapping (Troy Sobotka / Blender 4.x).
- * Cross-channel operation: matrix transform → log2 → polynomial sigmoid → inverse matrix.
+ * Cross-channel operation: matrix transform → log2 → polynomial sigmoid → inverse matrix → linearize.
  * Best hue preservation in saturated highlights.
  * Uniform headroom convention: normalize by hdrHeadroom, apply curve, re-scale.
  */
@@ -549,10 +549,14 @@ export function tonemapAgX(r: number, g: number, b: number, hdrHeadroom = 1.0): 
   const og = -0.0528968517574562 * ir + 1.15190312990417 * ig + -0.0989611768448433 * ib;
   const ob = -0.0529716355144438 * ir + -0.0980434501171241 * ig + 1.15107367264116 * ib;
 
+  // The sigmoid's output is display-encoded (gamma 2.2). Linearize it: the
+  // display transfer (sRGB by default) is applied later in the pipeline.
+  const linearize = (x: number): number => Math.pow(clamp(x, 0, 1), 2.2);
+
   return {
-    r: clamp(or, 0, 1) * headroom,
-    g: clamp(og, 0, 1) * headroom,
-    b: clamp(ob, 0, 1) * headroom,
+    r: linearize(or) * headroom,
+    g: linearize(og) * headroom,
+    b: linearize(ob) * headroom,
   };
 }
 

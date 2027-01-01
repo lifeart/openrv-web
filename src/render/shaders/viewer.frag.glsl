@@ -438,7 +438,9 @@
         scaled = clamp(scaled, 0.0, 1.0);
         scaled = agxDefaultContrastApprox(scaled);
         scaled = AgXOutsetMatrix * scaled;
-        scaled = clamp(scaled, 0.0, 1.0);
+        // The sigmoid's output is display-encoded (gamma 2.2). Linearize it:
+        // the display transfer is applied later (step 8a).
+        scaled = pow(clamp(scaled, 0.0, 1.0), vec3(2.2));
         return scaled * headroom;
       }
 
@@ -963,11 +965,11 @@
 
       // Cineon log-to-linear: refBlack=95, refWhite=685 (out of 1023), softClip=0
       float cineonLogToLinear(float x) {
-        float refBlack = 95.0 / 1023.0;
-        float refWhite = 685.0 / 1023.0;
+        float refBlack = 95.0;
+        float refWhite = 685.0;
         float gain = 1.0 / (1.0 - pow(10.0, (refBlack - refWhite) * 0.002 / 0.6));
         float offset = gain - 1.0;
-        return (gain * pow(10.0, (x - refWhite) * 0.002 / 0.6)) - offset;
+        return (gain * pow(10.0, (x * 1023.0 - refWhite) * 0.002 / 0.6)) - offset;
       }
 
       // Thomson Viper log-to-linear: refBlack=16, refWhite=1000 (out of 1023)

@@ -32,7 +32,7 @@ OpenEXR is the industry-standard HDR image format for VFX, developed by Industri
 - **Decoder**: Pure TypeScript EXR parser (`EXRDecoder.ts`)
 - **Precision**: Full Float32 per channel -- no 8-bit bottleneck
 - **Compression**: NONE (uncompressed), RLE, ZIP, ZIPS, PIZ (lossless, wavelet-based), PXR24 (lossy for float, lossless for half), DWAA and DWAB (lossy, DCT-based) via dedicated codec modules (`EXRPIZCodec.ts`, `EXRDWACodec.ts`)
-- **Multi-layer AOV selection**: EXR files containing multiple render passes (beauty, diffuse, specular, depth, normals, etc.) can be viewed layer by layer. The decoder exposes layer information and supports channel remapping (`EXRChannelRemapping`)
+- **Multi-layer AOV selection**: EXR files containing multiple render passes (beauty, diffuse, specular, depth, normals, etc.) can be viewed layer by layer. The decoder exposes layer information and supports channel remapping (`EXRChannelRemapping`). Vector layers such as `N.X/Y/Z` or `motion.u/v` map to R, G, B in component order and skip the color primaries conversion. UINT channels are not decoded
 - **Data/display window**: OpenEXR's data window (actual pixel extent) and display window (intended viewing area) are respected, with correct offset and cropping applied
 - **Multi-view EXR**: Stereo and multi-view EXR files are parsed by `MultiViewEXR.ts`, which extracts view names, maps channels to views, and enables per-view decoding. View names follow the OpenEXR convention (e.g., `left`, `right`)
 

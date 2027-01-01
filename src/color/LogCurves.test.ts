@@ -51,6 +51,16 @@ describe('LogCurves', () => {
       }
     });
 
+    it('LOG-U003b: matches the printing density definition', () => {
+      expect(cineon.toLinear(95 / 1023)).toBeCloseTo(0, 10);
+      expect(cineon.toLinear(685 / 1023)).toBeCloseTo(1, 10);
+      // Each 90 codes are 0.18 density, a factor of 10^0.3 (one stop), before the black offset
+      const offset = Math.pow(10, ((95 - 685) * 0.002) / 0.6);
+      const exposure = (code: number): number => cineon.toLinear(code / 1023) * (1 - offset) + offset;
+      expect(exposure(560) / exposure(470)).toBeCloseTo(Math.pow(10, 0.3), 8);
+      expect(cineon.toLinear(470 / 1023)).toBeCloseTo(0.1832, 4);
+    });
+
     it('LOG-U004: handles black level correctly', () => {
       const blackLog = 95 / 1023;
       const linear = cineon.toLinear(blackLog);
@@ -106,6 +116,7 @@ describe('LogCurves', () => {
 
     it('LOG-U009: converts mid-gray correctly', () => {
       const midGrayLinear = 0.18;
+      expect(logc4.toLog(midGrayLinear)).toBeCloseTo(0.2784, 4);
       const logValue = logc4.toLog(midGrayLinear);
       const recovered = logc4.toLinear(logValue);
 

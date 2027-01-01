@@ -55,24 +55,18 @@ function softClipChannel(x: number): number {
 /**
  * GLSL cineonLogToLinear (viewer.frag.glsl ~line 650)
  *
- * DISCREPANCY: The GPU Cineon formula uses a gain/offset approach:
  *   gain = 1 / (1 - pow(10, (refBlack - refWhite) * 0.002 / 0.6))
- *   out  = gain * pow(10, (x - refWhite) * 0.002 / 0.6) - (gain - 1)
+ *   out  = gain * pow(10, (x * 1023 - refWhite) * 0.002 / 0.6) - (gain - 1)
  *
- * The CPU LogCurves.ts Cineon uses a printing-density formula:
- *   relativeCV = (cv - refBlack) / (refWhite - refBlack)
- *   out = pow(10, (relativeCV - 0.5) * displayGamma)
- *
- * These are intentionally different formulations. The GPU version matches
- * the OpenRV/RVLinearize implementation while the CPU version follows the
- * textbook printing density formula.
+ * 0.002 is printing density per 10-bit code value, so the normalized x has to
+ * be scaled to codes first. Matches CPU LogCurves.ts CINEON.toLinear.
  */
 function glslCineonLogToLinear(x: number): number {
-  const refBlack = 95.0 / 1023.0;
-  const refWhite = 685.0 / 1023.0;
+  const refBlack = 95.0;
+  const refWhite = 685.0;
   const gain = 1.0 / (1.0 - Math.pow(10, ((refBlack - refWhite) * 0.002) / 0.6));
   const offset = gain - 1.0;
-  return gain * Math.pow(10, ((x - refWhite) * 0.002) / 0.6) - offset;
+  return gain * Math.pow(10, ((x * 1023.0 - refWhite) * 0.002) / 0.6) - offset;
 }
 
 /**
@@ -327,23 +321,17 @@ describe('Log Curves (XE-LOG)', () => {
       expect(cineon.toLinear(refBlack)).toBeCloseTo(0, 4);
     });
 
-    it('XE-LOG-003: Cineon CPU vs GPU discrepancy documented', () => {
-      // CPU (LogCurves.ts): printing density formula
-      //   relativeCV = (cv - refBlack) / (refWhite - refBlack)
-      //   linear = pow(10, (relativeCV - 0.5) * displayGamma)
-      //   where displayGamma = 1.7
-      //
-      // GPU (viewer.frag.glsl cineonLogToLinear):
-      //   gain = 1 / (1 - pow(10, (refBlack - refWhite) * 0.002 / 0.6))
-      //   out  = gain * pow(10, (x - refWhite) * 0.002 / 0.6) - (gain - 1)
-      //
-      // These produce different results for the same input.
-      const testVal = 0.5;
-      const cpuResult = cineon.toLinear(testVal);
-      const gpuResult = glslCineonLogToLinear(testVal);
-
-      // They differ — this is by design (different formulations)
-      expect(Math.abs(cpuResult - gpuResult)).toBeGreaterThan(0.01);
+    it('XE-LOG-003: Cineon CPU and GPU agree with the published curve', () => {
+      const published: [number, number][] = [
+        [95, 0],
+        [470, 0.1832],
+        [685, 1],
+        [1023, 13.5217],
+      ];
+      for (const [code, linear] of published) {
+        expect(glslCineonLogToLinear(code / 1023)).toBeCloseTo(linear, 4);
+        expect(cineon.toLinear(code / 1023)).toBeCloseTo(linear, 4);
+      }
     });
   });
 

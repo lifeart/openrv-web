@@ -974,10 +974,23 @@ describe('OCIOTransform', () => {
 
       it('ARRI LogC4 to sRGB produces visible result', () => {
         const transform = new OCIOTransform('ARRI LogC4', 'sRGB');
-        // LogC4 18% gray encodes to approximately 0.64
-        const result = transform.apply(0.64, 0.64, 0.64);
+        // LogC4 18% gray encodes to 0.2784
+        const result = transform.apply(0.2784, 0.2784, 0.2784);
         expect(result[0]).toBeGreaterThan(0);
         expect(result[0]).toBeLessThan(1);
+      });
+
+      it('18% gray looks the same from every camera log curve', () => {
+        const grey: [string, number][] = [
+          ['ARRI LogC3 (EI 800)', 0.391],
+          ['ARRI LogC4', 0.2784],
+          ['Sony S-Log3', 420 / 1023],
+          ['RED Log3G10', 1 / 3],
+        ];
+        for (const [input, code] of grey) {
+          const rgb = new OCIOTransform(input, 'sRGB').apply(code, code, code);
+          for (const v of rgb) expect(Math.round(v * 255), input).toBe(141);
+        }
       });
 
       it('Sony S-Log3 to sRGB produces visible result', () => {
