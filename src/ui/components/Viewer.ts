@@ -2004,6 +2004,7 @@ export class Viewer implements ViewerAccessor {
         return; // HDR path complete, skip 2D
       }
       // WebGL failed — fall back to 2D canvas
+      if (this.glRendererManager.hdrRenderActive) this.deactivateHDRMode();
       element = hdrFileSource.getCanvas() ?? undefined;
       if (!element) {
         this.drawPlaceholder();

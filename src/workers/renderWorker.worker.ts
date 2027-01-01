@@ -37,6 +37,8 @@ const workerSelf = self as unknown as {
 let renderer: Renderer | null = null;
 let canvas: OffscreenCanvas | null = null;
 let isContextLost = false;
+/** Messages that arrived while the renderer was starting, in order. Null once it has started. */
+let queuedDuringInit: RenderWorkerMessage[] | null = null;
 /** Last HDR image rendered, kept so scope requests can re-render it at scope resolution. */
 let lastImage: IPImage | null = null;
 let renderStateDecoder = new RenderStateDecoder();
@@ -277,8 +279,17 @@ function handleMessage(msg: RenderWorkerMessage): void {
     return;
   }
 
+  // Shaders compile asynchronously during init. The main thread does not wait for
+  // that: it sends the canvas size, the color state and the first picture right away.
+  if (queuedDuringInit && msg.type !== 'dispose') {
+    queuedDuringInit.push(msg);
+    return;
+  }
+
   switch (msg.type) {
     case 'init': {
+      const queue: RenderWorkerMessage[] = [];
+      queuedDuringInit = queue;
       // MED-55 P-pre-2: route Renderer construction through createRenderer()
       // factory + async initAsync() so backend selection (WebGL2 vs WebGPU)
       // happens at one capability gate. Today the factory always falls back
@@ -298,6 +309,11 @@ function handleMessage(msg: RenderWorkerMessage): void {
           // Renderer.initialize accepts HTMLCanvasElement | OffscreenCanvas
           _renderer.initialize(canvas as unknown as HTMLCanvasElement, msg.capabilities);
           await _renderer.initAsync();
+          if (queuedDuringInit !== queue) {
+            // Disposed while the shaders were compiling
+            _renderer.dispose();
+            return;
+          }
 
           // Listen for context loss/restore on the OffscreenCanvas
           canvas.addEventListener('webglcontextlost', (e) => {
@@ -321,6 +337,10 @@ function handleMessage(msg: RenderWorkerMessage): void {
             error: error instanceof Error ? error.message : String(error),
           });
         }
+        if (queuedDuringInit !== queue) return;
+        queuedDuringInit = null;
+        // After a failed init this answers each queued render with an error
+        for (const queued of queue) handleMessage(queued);
       })();
       break;
     }
@@ -523,6 +543,7 @@ function handleMessage(msg: RenderWorkerMessage): void {
       break;
 
     case 'dispose': {
+      queuedDuringInit = null;
       if (renderer) {
         renderer.dispose();
         renderer = null;

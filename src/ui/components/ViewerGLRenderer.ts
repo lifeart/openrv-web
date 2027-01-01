@@ -224,6 +224,8 @@ export class ViewerGLRenderer {
   // Phase 4: OffscreenCanvas worker proxy
   private _renderWorkerProxy: RenderWorkerProxy | null = null;
   private _isAsyncRenderer = false;
+  /** The worker could not start, for example without WebGL2. It is not tried again. */
+  private _renderWorkerFailed = false;
 
   // Display capabilities for wide color gamut / HDR support
   private _capabilities: DisplayCapabilities | undefined;
@@ -591,6 +593,7 @@ export class ViewerGLRenderer {
     // The OCIO float stage (HDR / float sources with OCIO on) is only
     // installed on the sync Renderer, like the blits' FBO readback.
     const skipWorker =
+      this._renderWorkerFailed ||
       this._webgpuBlit?.initialized === true ||
       this._canvas2dBlit?.initialized === true ||
       this.isOCIOFloatStageActive() ||
@@ -612,8 +615,15 @@ export class ViewerGLRenderer {
               console.log(`[Viewer] Render worker initialized, HDR output: ${proxy.getHDROutputMode()}`);
             })
             .catch((err) => {
+              // Disposing the proxy rejects its init too; a newer renderer is in place then
+              if (this._renderWorkerProxy !== proxy) return;
               logger.warn('[Viewer] Render worker init failed, falling back to sync:', err);
+              this._renderWorkerFailed = true;
               this.fallbackToSyncRenderer();
+              // The picture went to the worker and was never drawn
+              if (this._hdrRenderActive) this.deactivateHDRMode();
+              if (this._sdrWebGLRenderActive) this.deactivateSDRWebGLMode();
+              this.ctx.scheduleRender();
             });
 
           // Set up context loss/restore callbacks

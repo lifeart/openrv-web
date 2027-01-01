@@ -16,6 +16,7 @@ const SMOKE_SPECS = [
   'image-sequence.spec.ts',
   'keyboard-shortcuts.spec.ts',
   'histogram.spec.ts',
+  'worker-renderer.spec.ts',
 ];
 
 export default defineConfig({
