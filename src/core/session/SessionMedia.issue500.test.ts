@@ -81,6 +81,7 @@ vi.mock('../../utils/media/SequenceLoader', () => ({
   preloadFrames: vi.fn(),
   releaseDistantFrames: vi.fn(),
   disposeSequence: vi.fn(),
+  getSequencePlaybackDownscale: vi.fn(() => 1),
   buildFrameNumberMap: (_frames: any[]) => new Map(),
   getSequenceFrameRange: (info: any) => info.endFrame - info.startFrame + 1,
 }));

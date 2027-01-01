@@ -1495,6 +1495,35 @@ describe('Viewer', () => {
       expect(renderHDR).toHaveBeenCalledTimes(1);
     });
 
+    it('VWR-EXR-005: plays reduced frames and asks for the full-size one when paused', async () => {
+      const tv = testable(viewer);
+      const data = new Float32Array(2 * 2 * 4).fill(1);
+      const frame: SequenceFrame = {
+        index: 0,
+        frameNumber: 0,
+        file: new File([encodeEXR({ width: 2, height: 2, data })], 'shot_0.exr'),
+      };
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn(async () => new FakeImageBitmap()),
+      );
+      await loadFrameImage(frame, undefined, 2);
+      vi.unstubAllGlobals();
+      showSequence(tv, [frame]);
+      // Far larger than the 640x360 test viewer
+      Object.assign(tv.session.currentSource!, { width: 8192, height: 4320 });
+      vi.spyOn((viewer as any).glRendererManager, 'renderHDRWithWebGL').mockReturnValue(true);
+      const load = (tv.session as any).getSequenceFrameImage as ReturnType<typeof vi.fn>;
+
+      (tv.session as any).isPlaying = true;
+      viewer.render();
+      expect(load).not.toHaveBeenCalled();
+
+      (tv.session as any).isPlaying = false;
+      viewer.render();
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
     it('VWR-EXR-004: a missing frame shown as black is not drawn from float data', async () => {
       const tv = testable(viewer);
       const loaded = await loadEXRFrame(1, 2);

@@ -110,7 +110,12 @@ import {
   drawBackgroundPattern,
 } from './BackgroundPatternControl';
 import { FrameInterpolator } from '../../utils/media/FrameInterpolator';
-import { getHDRImageForBitmap } from '../../utils/media/SequenceLoader';
+import {
+  getHDRImageForBitmap,
+  getSequencePlaybackDownscale,
+  needsSharperFrame,
+  setSequencePlaybackDownscale,
+} from '../../utils/media/SequenceLoader';
 import { PlaylistTransitionEngine, type PlaylistTransitionProvider } from './ViewerPlaylistTransition';
 import { isViewerContentElement as isViewerContentElementUtil, getPixelCoordinates } from './ViewerInteraction';
 import {
@@ -1136,7 +1141,8 @@ export class Viewer implements ViewerAccessor {
 
     this.subs.add(
       this.session.on('playbackChanged', (playing) => {
-        // Playback may have skipped drawing the frame it stopped on
+        // Playback may have skipped the frame it stopped on, and it shows EXR frames
+        // at reduced size: draw the current one again at full size
         if (!playing && this.session.currentSource?.sequenceInfo?.isHDR) this.scheduleRender();
       }),
     );
@@ -1906,6 +1912,27 @@ export class Viewer implements ViewerAccessor {
       source.videoSourceNode.setHDRTargetSize(
         hdrW < source.width || hdrH < source.height ? { w: hdrW, h: hdrH } : undefined,
       );
+    }
+
+    // Same for EXR/HDR sequences: play and preload frames at about display size.
+    // While paused, the frame at the playhead is replaced by its full-size version.
+    const sequenceFrames = isHDRSequence ? source.sequenceFrames : undefined;
+    if (sequenceFrames && displayWidth > 0 && displayHeight > 0) {
+      // CSS pixels, not device pixels: on a hi-DPI screen a 4K frame would
+      // otherwise never be reduced, and the softer picture lasts only while playing.
+      setSequencePlaybackDownscale(
+        sequenceFrames,
+        { width: effectiveWidth, height: effectiveHeight },
+        { width: displayWidth, height: displayHeight },
+      );
+      const downscale = this.session.isPlaying ? getSequencePlaybackDownscale(sequenceFrames) : 1;
+      const shown = this.session.getSequenceFrameSync();
+      if (shown && needsSharperFrame(shown, downscale)) {
+        this.session
+          .getSequenceFrameImage()
+          .then(() => this.refresh())
+          .catch((err) => log.warn('Failed to load the full-size sequence frame:', err));
+      }
     }
 
     // HDR WebGL rendering path: render via GPU shader pipeline and skip 2D canvas.

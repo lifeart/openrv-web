@@ -25,6 +25,7 @@
  * Based on the OpenEXR file format specification.
  */
 
+import { downsampleFloatImage } from './downsampleFloatImage';
 import { IPImage, type ImageMetadata, type ColorPrimaries } from '../core/image/Image';
 import {
   CHROMATICITIES_LABELS,
@@ -166,6 +167,8 @@ export interface EXRDecodeResult {
   parts?: EXRPartInfo[];
   /** For multi-part files: which part index was decoded */
   decodedPartIndex?: number;
+  /** Set when `data` is reduced: the image is 1/downscale of the file's size. */
+  downscale?: number;
 }
 
 /**
@@ -225,6 +228,12 @@ export interface EXRDecodeOptions {
   channelRemapping?: EXRChannelRemapping;
   /** For multi-part EXR: index of the part to decode (0-based). Defaults to 0 (first part). */
   partIndex?: number;
+  /**
+   * Decode at 1/downscale of the size (rounded up), averaging blocks of pixels.
+   * A positive integer, default 1. Plain scanline images skip the full-size
+   * buffer, which makes this cheaper than decoding and resizing.
+   */
+  downscale?: number;
 }
 
 // Maximum string length in EXR header (prevent denial of service)
@@ -1399,8 +1408,19 @@ async function decodeScanlineImage(
   const outputMapping = resolveOutputMapping(header, channelMapping);
   const out = createScanlineOutput(header, outputMapping);
 
-  const linesPerBlock = getLinesPerBlock(header.compression);
-  const numBlocks = Math.ceil(out.height / linesPerBlock);
+  await forEachScanlineChunk(reader, header, (y, packedData) => decodeScanlineChunk(header, y, packedData, out));
+
+  return finishScanlineOutput(out);
+}
+
+/** Read every chunk of a single-part scanline image, in offset-table order where the table is usable. */
+async function forEachScanlineChunk(
+  reader: EXRDataReader,
+  header: EXRHeader,
+  decode: (y: number, packedData: Uint8Array) => Promise<void>,
+): Promise<void> {
+  const height = header.dataWindow.yMax - header.dataWindow.yMin + 1;
+  const numBlocks = Math.ceil(height / getLinesPerBlock(header.compression));
   const offsets: bigint[] = [];
   for (let i = 0; i < numBlocks; i++) {
     offsets.push(reader.readUint64());
@@ -1412,10 +1432,139 @@ async function decodeScanlineImage(
     const y = reader.readInt32();
     const packedSize = reader.readInt32();
     const packedData = reader.readBytes(packedSize);
-    await decodeScanlineChunk(header, y, packedData, out);
+    await decode(y, packedData);
+  }
+}
+
+/** Add one half-float scanline to a reduced RGBA row; every output pixel gets the mean of its `factor` samples. */
+function addReducedRow(
+  view: DataView,
+  src: number,
+  half: Float32Array,
+  fullWidth: number,
+  factor: number,
+  rowWeight: number,
+  out: Float32Array,
+  dst: number,
+): void {
+  const whole = fullWidth - (fullWidth % factor);
+  const weight = rowWeight / factor;
+  let pos = src;
+  if (factor === 2) {
+    // The usual case for 4K on a desktop screen, unrolled because it runs for every pixel
+    for (let x = 0; x < whole; x += 2, pos += 4, dst += 4) {
+      out[dst] =
+        (out[dst] ?? 0) +
+        ((half[view.getUint16(pos, true)] ?? 0) + (half[view.getUint16(pos + 2, true)] ?? 0)) * weight;
+    }
+  } else {
+    for (let x = 0; x < whole; x += factor, dst += 4) {
+      let sum = 0;
+      for (let i = 0; i < factor; i++, pos += 2) sum += half[view.getUint16(pos, true)] ?? 0;
+      out[dst] = (out[dst] ?? 0) + sum * weight;
+    }
+  }
+  if (whole < fullWidth) {
+    let sum = 0;
+    for (let x = whole; x < fullWidth; x++, pos += 2) sum += half[view.getUint16(pos, true)] ?? 0;
+    out[dst] = (out[dst] ?? 0) + (sum * rowWeight) / (fullWidth - whole);
+  }
+}
+
+/** `addReducedRow` for a 32-bit float scanline. */
+function addReducedFloatRow(
+  view: DataView,
+  src: number,
+  fullWidth: number,
+  factor: number,
+  rowWeight: number,
+  out: Float32Array,
+  dst: number,
+): void {
+  for (let x = 0; x < fullWidth; x += factor, dst += 4) {
+    const end = Math.min(x + factor, fullWidth);
+    let sum = 0;
+    for (let i = x; i < end; i++) sum += view.getFloat32(src + i * 4, true);
+    out[dst] = (out[dst] ?? 0) + (sum * rowWeight) / (end - x);
+  }
+}
+
+/**
+ * Decode a scanline image at 1/factor of its size without building the full
+ * image first. Returns null for images that need the full-size path: an uncrop
+ * (data window differs from the display window), subsampled or UINT channels,
+ * and luminance/chroma.
+ */
+async function decodeScanlineImageReduced(
+  reader: EXRDataReader,
+  header: EXRHeader,
+  channelMapping: Map<string, string>,
+  factor: number,
+): Promise<{ data: Float32Array; width: number; height: number } | null> {
+  const { dataWindow, displayWindow, channels } = header;
+  const sameWindow =
+    dataWindow.xMin === displayWindow.xMin &&
+    dataWindow.yMin === displayWindow.yMin &&
+    dataWindow.xMax === displayWindow.xMax &&
+    dataWindow.yMax === displayWindow.yMax;
+  const plain = channels.every((c) => c.xSampling === 1 && c.ySampling === 1 && c.pixelType !== EXRPixelType.UINT);
+  if (!sameWindow || !plain) return null;
+
+  const mapping = resolveOutputMapping(header, channelMapping);
+  const offsetsByChannel = new Map<string, number[]>();
+  for (const [outputCh, sourceCh] of mapping) {
+    const offset = OUTPUT_CHANNEL_INDEX[outputCh];
+    if (offset !== undefined) offsetsByChannel.set(sourceCh, [...(offsetsByChannel.get(sourceCh) ?? []), offset]);
   }
 
-  return finishScanlineOutput(out);
+  const fullW = dataWindow.xMax - dataWindow.xMin + 1;
+  const fullH = dataWindow.yMax - dataWindow.yMin + 1;
+  const width = Math.ceil(fullW / factor);
+  const height = Math.ceil(fullH / factor);
+  const data = new Float32Array(width * height * 4);
+  if (!mapping.has('A')) {
+    for (let i = 3; i < data.length; i += 4) data[i] = 1.0;
+  }
+  const half = getHalfToFloatTable();
+
+  await forEachScanlineChunk(reader, header, async (y0, packedData) => {
+    if (y0 < dataWindow.yMin || y0 > dataWindow.yMax) {
+      throw new DecoderError(
+        'EXR',
+        `Scanline chunk y=${y0} outside data window [${dataWindow.yMin}, ${dataWindow.yMax}]`,
+      );
+    }
+    const numLines = Math.min(getLinesPerBlock(header.compression), dataWindow.yMax - y0 + 1);
+    const ctx = makeBlockContext(channels, dataWindow.xMin, fullW, y0, numLines);
+    const unpacked = await decompressBlock(packedData, header.compression, ctx);
+    const view = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
+
+    let pos = 0;
+    for (let line = 0; line < numLines; line++) {
+      const row = y0 - dataWindow.yMin + line;
+      const outRow = Math.floor(row / factor);
+      const rowsInBlock = Math.min(factor, fullH - outRow * factor);
+      for (let c = 0; c < ctx.channels.length; c++) {
+        const ch = ctx.channels[c];
+        if (!ch) continue;
+        const lineBytes = ch.nx * ch.size;
+        const outOffsets = offsetsByChannel.get(channels[c]?.name ?? '');
+        if (outOffsets && pos + lineBytes <= unpacked.length) {
+          const rowStart = outRow * width * 4;
+          for (const offset of outOffsets) {
+            if (ch.size === 2) {
+              addReducedRow(view, pos, half, fullW, factor, 1 / rowsInBlock, data, rowStart + offset);
+            } else {
+              addReducedFloatRow(view, pos, fullW, factor, 1 / rowsInBlock, data, rowStart + offset);
+            }
+          }
+        }
+        pos += lineBytes;
+      }
+    }
+  });
+
+  return { data, width, height };
 }
 
 /**
@@ -2271,6 +2420,20 @@ async function decodeSinglePart(
   validateCompression(header.compression);
 
   const channelMapping = resolveChannelMapping(header, options);
+  const downscale = options?.downscale ?? 1;
+  if (downscale > 1) {
+    const reduced = await decodeScanlineImageReduced(reader, header, channelMapping, downscale);
+    if (reduced) {
+      return {
+        ...reduced,
+        channels: 4,
+        header,
+        layers: extractLayerInfo(header.channels),
+        decodedLayer: options?.layer,
+        downscale,
+      };
+    }
+  }
   const rawData = await decodeScanlineImage(reader, header, channelMapping);
 
   // Apply uncrop: expand data window to display window if they differ
@@ -2460,6 +2623,22 @@ async function decodeMultiPart(
  * @param options - Optional decode settings for layer selection, channel remapping, and part selection
  */
 export async function decodeEXR(buffer: ArrayBuffer, options?: EXRDecodeOptions): Promise<EXRDecodeResult> {
+  const downscale = options?.downscale ?? 1;
+  if (!Number.isInteger(downscale) || downscale < 1) {
+    throw new DecoderError('EXR', `Invalid downscale: ${downscale}. Must be a positive integer.`);
+  }
+  const result = await decodeEXRImage(buffer, options);
+  if (downscale === 1 || result.downscale === downscale) return result;
+
+  // Tiled, multi-part, deep, uncropped and luma/chroma images: reduce after decoding.
+  return {
+    ...result,
+    ...downsampleFloatImage(result.data, result.width, result.height, result.channels, downscale),
+    downscale,
+  };
+}
+
+async function decodeEXRImage(buffer: ArrayBuffer, options?: EXRDecodeOptions): Promise<EXRDecodeResult> {
   // Validate buffer size
   if (!buffer || buffer.byteLength < 8) {
     throw new DecoderError('EXR', 'Invalid EXR file: buffer too small (minimum 8 bytes for magic + version)');

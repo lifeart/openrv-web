@@ -18,6 +18,7 @@ vi.mock('../../utils/media/SequenceLoader', () => ({
   preloadFrames: vi.fn(),
   releaseDistantFrames: vi.fn(),
   disposeSequence: vi.fn(),
+  getSequencePlaybackDownscale: vi.fn(() => 1),
   buildFrameNumberMap: (frames: any[]) => {
     const map = new Map();
     for (const f of frames) map.set(f.frameNumber, f);
@@ -2417,6 +2418,28 @@ describe('SessionMedia', () => {
       const matchingCall = releaseMock.mock.calls.find((args: any[]) => args[2] === 20);
       expect(matchingCall).toBeDefined();
       expect(matchingCall![2]).toBe(20);
+    });
+
+    it.each([
+      ['paused at the playhead', { playing: false, frame: undefined, fullSize: false }, 1],
+      ['playing', { playing: true, frame: undefined, fullSize: false }, 2],
+      ['away from the playhead', { playing: false, frame: 3, fullSize: false }, 2],
+      ['exporting while playing', { playing: true, frame: 3, fullSize: true }, 1],
+    ])('SM-132: frame size when %s', async (_name, { playing, frame, fullSize }, expected) => {
+      const { loadFrameImage, getSequencePlaybackDownscale } = await import('../../utils/media/SequenceLoader');
+      vi.mocked(getSequencePlaybackDownscale).mockReturnValue(2);
+      vi.mocked(loadFrameImage)
+        .mockReset()
+        .mockResolvedValue({ close: vi.fn() } as any);
+      vi.mocked(host.getIsPlaying).mockReturnValue(playing);
+      const frames = [1, 2, 3].map((n, i) => ({ index: i, frameNumber: n, file: new File(['x'], `f_${n}.exr`) }));
+      (media as any)._sources.push(makeSequenceSource({ sequenceFrames: frames as any }));
+      (media as any)._currentSourceIndex = 0;
+
+      await media.getSequenceFrameImage(frame, fullSize);
+
+      expect(vi.mocked(loadFrameImage).mock.calls[0]![2]).toBe(expected);
+      vi.mocked(getSequencePlaybackDownscale).mockReturnValue(1);
     });
 
     it('SM-131: a frame away from the playhead is loaded alone, keeping the window on the playhead', async () => {

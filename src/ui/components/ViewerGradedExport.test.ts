@@ -123,13 +123,15 @@ describe('resolveExportFrameInput', () => {
     vi.unstubAllGlobals();
     const { ctx, session } = createContext({});
     Object.assign(session.currentSource!, { type: 'sequence', sequenceInfo: { isHDR: true } });
-    Object.assign(session, { getSequenceFrameSync: (f: number) => (f === 7 ? bitmap : null) });
+    const getSequenceFrameImage = vi.fn(async (f: number) => (f === 7 ? bitmap : null));
+    Object.assign(session, { getSequenceFrameImage });
 
     const resolved = await resolveExportFrameInput(ctx, 7);
 
     expect(resolved!.input.kind).toBe('image');
     const image = (resolved!.input as { image: IPImage }).image;
     expect((image.getTypedArray() as Float32Array)[1]).toBe(4);
+    expect(getSequenceFrameImage).toHaveBeenCalledWith(7, true); // full size, not the playback size
   });
 
   it('VGE-006: HDR file with OCIO uses the 2D path unless the WebGPU blit bypasses OCIO', async () => {

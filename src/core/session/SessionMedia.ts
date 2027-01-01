@@ -7,6 +7,7 @@ import {
   findNearestLoadedFrame,
   preloadFrames,
   releaseDistantFrames,
+  getSequencePlaybackDownscale,
   disposeSequence,
   buildFrameNumberMap,
   getSequenceFrameRange,
@@ -1088,7 +1089,13 @@ export class SessionMedia extends EventEmitter<SessionMediaEvents> {
 
   // --- Frame cache access methods ---
 
-  async getSequenceFrameImage(frameIndex?: number): Promise<ImageBitmap | null> {
+  /**
+   * Load a sequence frame. EXR and other float frames come reduced to their
+   * playback size while playing and for frames away from the playhead. The
+   * frame at the playhead comes at full size while paused, and any frame with
+   * `fullSize` (exports).
+   */
+  async getSequenceFrameImage(frameIndex?: number, fullSize = false): Promise<ImageBitmap | null> {
     const source = this.currentSource;
     if (source?.type !== 'sequence' || !source.sequenceFrames) {
       return null;
@@ -1104,17 +1111,20 @@ export class SessionMedia extends EventEmitter<SessionMediaEvents> {
     // on its own. Preloading around it would decode frames nobody looks at, and
     // releasing around it would drop the frame on screen.
     const currentFrame = this._host!.getCurrentFrame();
+    const reduced = !fullSize && (this._host!.getIsPlaying() || timelineFrame !== currentFrame);
+    const downscale = reduced ? getSequencePlaybackDownscale(source.sequenceFrames) : 1;
     if (timelineFrame !== currentFrame) {
       const current = source.sequenceFrameMap?.get(startFrame + currentFrame - 1);
       releaseDistantFrames(source.sequenceFrames, current?.index ?? currentFrame - 1, 20);
-      return loadFrameImage(frame);
+      return loadFrameImage(frame, undefined, downscale);
     }
 
     // loadFrameImage dispatches URL-backed frames (pattern loading) to URL
     // fetching and file-backed frames to the decoder pipeline.
-    const image = await loadFrameImage(frame);
-    preloadFrames(source.sequenceFrames, frame.index, 5);
+    const image = await loadFrameImage(frame, undefined, downscale);
+    // Release first: a full-size frame left by a pause is then preloaded at playback size.
     releaseDistantFrames(source.sequenceFrames, frame.index, 20);
+    preloadFrames(source.sequenceFrames, frame.index, 5);
 
     return image;
   }
