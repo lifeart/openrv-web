@@ -17,6 +17,7 @@ import type { Transform2D } from './TransformControl';
 import type { CropRegion } from './CropControl';
 import { computeExportParams, getSourceElementForFrame } from './ViewerExport';
 import { decodeSRGBToLinearInPlace, type FloatFrame } from '../../utils/export/GradedFrameExport';
+import { getHDRImageForBitmap } from '../../utils/media/SequenceLoader';
 import { Logger } from '../../utils/Logger';
 
 const log = new Logger('ViewerGradedExport');
@@ -61,6 +62,11 @@ function isSDRFrameSource(element: CanvasImageSource | null): element is SDRFram
 
 const noop = (): void => {};
 
+function getSequenceHDRImage(session: Session, frame: number): IPImage | null {
+  const bitmap = session.getSequenceFrameSync(frame);
+  return bitmap ? getHDRImageForBitmap(bitmap) : null;
+}
+
 /**
  * Pick the frame the GL export renders for `frame` of the current source,
  * mirroring Viewer.renderImage():
@@ -69,7 +75,7 @@ const noop = (): void => {};
  *   viewer's cached frame is resized to the display); the cached frame is
  *   the fallback. These VideoFrame-backed frames have no 2D drawable, so the
  *   GL path is the only way to export them.
- * - HDR files and procedural sources: their float IPImage.
+ * - HDR files, procedural sources and EXR/HDR sequences: their float IPImage.
  * - SDR sources: the decoded element, unless OCIO or a CPU-only effect is
  *   active, which only the 2D path applies.
  *
@@ -95,7 +101,9 @@ export async function resolveExportFrameInput(
 
   const hdrImage = source.fileSourceNode?.isHDR()
     ? source.fileSourceNode.getIPImage()
-    : (source.proceduralSourceNode?.getIPImage() ?? null);
+    : source.type === 'sequence' && source.sequenceInfo?.isHDR
+      ? getSequenceHDRImage(ctx.session, frame)
+      : (source.proceduralSourceNode?.getIPImage() ?? null);
   if (hdrImage) {
     if (ctx.isOCIOActive() && !ctx.hdrBypassesOCIO()) return null;
     return { input: { kind: 'image', image: ctx.applyLUTMetadataCascade(hdrImage) }, release: noop };

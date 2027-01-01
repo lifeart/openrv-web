@@ -6,6 +6,8 @@ import {
   type GradedExportContext,
 } from './ViewerGradedExport';
 import { IPImage } from '../../core/image/Image';
+import { loadFrameImage, type SequenceFrame } from '../../utils/media/SequenceLoader';
+import { encodeEXR } from '../../export/EXRWriter';
 import type { Session } from '../../core/session/Session';
 import type { ExportedFrame } from './ViewerGLRenderer';
 
@@ -104,6 +106,30 @@ describe('resolveExportFrameInput', () => {
       kind: 'image',
       image: proc,
     });
+  });
+
+  it('VGE-009: EXR sequences render the float data of the current frame', async () => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })),
+    );
+    const data = new Float32Array([0.0012, 4, 0.5, 1]);
+    const frame: SequenceFrame = {
+      index: 6,
+      frameNumber: 7,
+      file: new File([encodeEXR({ width: 1, height: 1, data })], 'shot_0007.exr'),
+    };
+    const bitmap = await loadFrameImage(frame);
+    vi.unstubAllGlobals();
+    const { ctx, session } = createContext({});
+    Object.assign(session.currentSource!, { type: 'sequence', sequenceInfo: { isHDR: true } });
+    Object.assign(session, { getSequenceFrameSync: (f: number) => (f === 7 ? bitmap : null) });
+
+    const resolved = await resolveExportFrameInput(ctx, 7);
+
+    expect(resolved!.input.kind).toBe('image');
+    const image = (resolved!.input as { image: IPImage }).image;
+    expect((image.getTypedArray() as Float32Array)[1]).toBe(4);
   });
 
   it('VGE-006: HDR file with OCIO uses the 2D path unless the WebGPU blit bypasses OCIO', async () => {

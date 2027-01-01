@@ -5,7 +5,7 @@
 
 import { SUPPORTED_IMAGE_EXTENSIONS, isDecoderBackedExtension } from './SupportedMediaFormats';
 import { decoderRegistry } from '../../formats/DecoderRegistry';
-import type { ColorPrimaries } from '../../core/image/Image';
+import { IPImage, type ColorPrimaries } from '../../core/image/Image';
 
 /** Decoded HDR/pro-format frame data preserved as full-precision Float32Array */
 export interface DecodedFrameData {
@@ -31,6 +31,8 @@ export interface SequenceFrame {
   url?: string;
   image?: ImageBitmap;
   decodedData?: DecodedFrameData; // HDR decoded data (preserved full precision)
+  /** Float image over `decodedData`, created on first use by `getFrameHDRImage`. */
+  hdrImage?: IPImage;
 }
 
 export interface SequenceInfo {
@@ -43,6 +45,8 @@ export interface SequenceInfo {
   height: number;
   fps: number;
   missingFrames: number[]; // List of missing frame numbers in the sequence
+  /** Frames are scene-linear float (EXR, Radiance HDR, float TIFF); display them from `getHDRImageForBitmap`. */
+  isHDR?: boolean;
 }
 
 // Common frame number patterns
@@ -186,6 +190,56 @@ export function isFrameLoaded(frame: SequenceFrame): boolean {
 }
 
 /**
+ * Formats whose sequences are displayed from their float data. They store
+ * scene-linear light, so the clamped 8-bit preview bitmap cannot stand in for
+ * them: shadows quantize to black and values above 1.0 clip.
+ */
+const SCENE_LINEAR_FORMATS = new Set<string>(['exr', 'hdr', 'TIFF']);
+
+/** Whether decoded frame data is scene-linear float (EXR, Radiance HDR, float TIFF). */
+function isSceneLinear(decoded: DecodedFrameData | undefined): decoded is DecodedFrameData {
+  return decoded !== undefined && decoded.colorSpace === 'linear' && SCENE_LINEAR_FORMATS.has(decoded.formatName);
+}
+
+/** Frames by the preview bitmap they currently own (see `getHDRImageForBitmap`). */
+const frameByBitmap = new WeakMap<ImageBitmap, SequenceFrame>();
+
+/**
+ * Float image of a loaded scene-linear frame, or null for other formats and
+ * frames that are not loaded. The same instance is returned until the frame is
+ * released, so the renderer uploads its texture once.
+ */
+export function getFrameHDRImage(frame: SequenceFrame): IPImage | null {
+  const decoded = frame.decodedData;
+  if (!isSceneLinear(decoded)) return null;
+  frame.hdrImage ??= new IPImage({
+    width: decoded.width,
+    height: decoded.height,
+    channels: decoded.channels,
+    dataType: 'float32',
+    data: decoded.data.buffer as ArrayBuffer,
+    metadata: {
+      colorSpace: decoded.colorSpace,
+      sourcePath: frame.file.name,
+      frameNumber: frame.frameNumber,
+      attributes: { formatName: decoded.formatName },
+      ...(decoded.colorPrimaries ? { colorPrimaries: decoded.colorPrimaries } : {}),
+      ...(decoded.chromaticities ? { chromaticities: decoded.chromaticities } : {}),
+    },
+  });
+  return frame.hdrImage;
+}
+
+/**
+ * Float image behind a frame's preview bitmap. Callers pick the bitmap to show
+ * (current, held or nearest loaded frame) and get the matching float image.
+ */
+export function getHDRImageForBitmap(bitmap: ImageBitmap): IPImage | null {
+  const frame = frameByBitmap.get(bitmap);
+  return frame?.image === bitmap ? getFrameHDRImage(frame) : null;
+}
+
+/**
  * Whether a frame is backed by a remote URL (pattern-loaded sequences) rather
  * than a local File. Such frames carry an empty placeholder File and their
  * `url` is the only way to fetch the image again.
@@ -204,9 +258,8 @@ export function releaseFrame(frame: SequenceFrame): void {
     frame.image.close();
     frame.image = undefined;
   }
-  if (frame.decodedData) {
-    frame.decodedData = undefined;
-  }
+  frame.decodedData = undefined;
+  frame.hdrImage = undefined;
   if (frame.url && !isURLBackedFrame(frame)) {
     URL.revokeObjectURL(frame.url);
     frame.url = undefined;
@@ -247,6 +300,23 @@ export function findNearestLoadedFrame(frames: SequenceFrame[], index: number): 
  * @param signal - Optional AbortSignal to cancel the load operation
  */
 export async function loadFrameImage(frame: SequenceFrame, signal?: AbortSignal): Promise<ImageBitmap> {
+  // An abortable load belongs to its caller, so only plain loads are shared.
+  if (signal) return loadFrameImageOnce(frame, signal);
+
+  const pending = loadsInFlight.get(frame);
+  if (pending) return pending;
+  const load = loadFrameImageOnce(frame).finally(() => loadsInFlight.delete(frame));
+  loadsInFlight.set(frame, load);
+  return load;
+}
+
+/**
+ * Plain loads in progress. Playback asks for the same frame again on every tick
+ * until it is there; a 4K EXR must not be decoded once per request.
+ */
+const loadsInFlight = new WeakMap<SequenceFrame, Promise<ImageBitmap>>();
+
+async function loadFrameImageOnce(frame: SequenceFrame, signal?: AbortSignal): Promise<ImageBitmap> {
   if (signal?.aborted) {
     throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
   }
@@ -313,6 +383,7 @@ export async function loadFrameImage(frame: SequenceFrame, signal?: AbortSignal)
     }
 
     frame.image = bitmap;
+    frameByBitmap.set(bitmap, frame);
     return bitmap;
   } catch (err: any) {
     if (signal?.aborted) {
@@ -323,8 +394,35 @@ export async function loadFrameImage(frame: SequenceFrame, signal?: AbortSignal)
 }
 
 /**
+ * Memory the loaded frames of one sequence may take. Float frames are large: a
+ * 4096x2160 RGBA frame is 141 MB plus a 35 MB preview, so a window of +-20
+ * frames would need about 7 GB and crash the tab.
+ */
+export const SEQUENCE_CACHE_BUDGET_BYTES = 1.5 * 1024 ** 3;
+
+/**
+ * Limit a per-side frame window so that the whole window (both sides and the
+ * center frame) fits the memory budget. Always leaves one frame per side.
+ */
+function fitWindowToBudget(frames: SequenceFrame[], windowSize: number): number {
+  const sample = frames.find((frame) => frame.image);
+  if (!sample?.image) return windowSize;
+  const bytes = sample.image.width * sample.image.height * 4 + (sample.decodedData?.data.byteLength ?? 0);
+  if (!(bytes > 0)) return windowSize;
+  const perSide = Math.floor((SEQUENCE_CACHE_BUDGET_BYTES / bytes - 1) / 2);
+  return Math.min(windowSize, Math.max(1, perSide));
+}
+
+/** Latest decoder-backed preload per sequence; an older run stops when a newer one starts. */
+const preloadRuns = new WeakMap<SequenceFrame[], object>();
+
+/**
  * Preload a range of frames around the current frame.
  * Works for both File-backed and URL-backed frames (see `loadFrameImage`).
+ *
+ * Browser-native formats decode off the main thread and load in parallel.
+ * Decoder-backed formats (EXR, DPX, ...) decode on the main thread, so they load
+ * one at a time, nearest first, and stop as soon as a newer preload starts.
  * @param frames - Array of sequence frames
  * @param currentIndex - The current frame index to center preloading around
  * @param windowSize - Number of frames on each side to preload (default: 5)
@@ -340,8 +438,24 @@ export async function preloadFrames(
     throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
   }
 
-  const start = Math.max(0, currentIndex - windowSize);
-  const end = Math.min(frames.length - 1, currentIndex + windowSize);
+  const size = fitWindowToBudget(frames, windowSize);
+  const start = Math.max(0, currentIndex - size);
+  const end = Math.min(frames.length - 1, currentIndex + size);
+
+  const center = frames[Math.min(Math.max(0, currentIndex), frames.length - 1)];
+  if (center && !isURLBackedFrame(center) && isDecoderBackedExtension(getExtension(center.file.name))) {
+    const run = {};
+    preloadRuns.set(frames, run);
+    for (let distance = 0; distance <= size; distance++) {
+      for (const i of distance === 0 ? [currentIndex] : [currentIndex + distance, currentIndex - distance]) {
+        if (signal?.aborted || preloadRuns.get(frames) !== run) return;
+        const frame = i >= start && i <= end ? frames[i] : undefined;
+        // A frame that fails to decode must not stop the others.
+        if (frame && !isFrameLoaded(frame)) await loadFrameImage(frame, signal).catch(() => undefined);
+      }
+    }
+    return;
+  }
 
   const loadPromises: Promise<ImageBitmap>[] = [];
 
@@ -356,12 +470,14 @@ export async function preloadFrames(
 }
 
 /**
- * Release memory for frames outside the cache window
+ * Release memory for frames outside the cache window. The window shrinks for
+ * large frames so that the loaded ones stay within the memory budget.
  */
 export function releaseDistantFrames(frames: SequenceFrame[], currentIndex: number, keepWindow: number = 10): void {
+  const keep = fitWindowToBudget(frames, keepWindow);
   for (let i = 0; i < frames.length; i++) {
     const distance = Math.abs(i - currentIndex);
-    if (distance > keepWindow) {
+    if (distance > keep) {
       const frame = frames[i];
       if (frame) {
         releaseFrame(frame);
@@ -406,6 +522,7 @@ export async function createSequenceInfo(files: File[], fps: number = 24): Promi
     height: firstImage.height,
     fps,
     missingFrames,
+    ...(isSceneLinear(firstFrame.decodedData) ? { isHDR: true } : {}),
   };
 }
 
@@ -469,14 +586,14 @@ export function getSequenceFrameRange(sequenceInfo: SequenceInfo): number {
  * Cleanup all frame resources
  */
 export function disposeSequence(frames: SequenceFrame[]): void {
+  preloadRuns.delete(frames); // stops a preload in progress
   for (const frame of frames) {
     if (frame.image) {
       frame.image.close();
       frame.image = undefined;
     }
-    if (frame.decodedData) {
-      frame.decodedData = undefined;
-    }
+    frame.decodedData = undefined;
+    frame.hdrImage = undefined;
     if (frame.url) {
       URL.revokeObjectURL(frame.url);
       frame.url = undefined;

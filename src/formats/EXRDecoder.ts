@@ -393,6 +393,16 @@ function halfToFloat(h: number): number {
   return sign === 0 ? result : -result;
 }
 
+/** All 65536 half values as float32; a lookup is far faster than computing each sample. */
+let halfToFloatTable: Float32Array | null = null;
+function getHalfToFloatTable(): Float32Array {
+  if (!halfToFloatTable) {
+    halfToFloatTable = new Float32Array(65536);
+    for (let h = 0; h < 65536; h++) halfToFloatTable[h] = halfToFloat(h);
+  }
+  return halfToFloatTable;
+}
+
 /**
  * Read a string value attribute (null-terminated string within known size)
  */
@@ -1290,6 +1300,7 @@ function writeScanlineBlock(unpacked: Uint8Array, header: EXRHeader, ctx: BlockC
   const { xMin, yMin, xMax, yMax } = header.dataWindow;
   const width = out.width;
   const view = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
+  const half = getHalfToFloatTable();
   let pos = 0;
 
   for (let line = 0; line < ctx.numLines; line++) {
@@ -1308,6 +1319,19 @@ function writeScanlineBlock(unpacked: Uint8Array, header: EXRHeader, ctx: BlockC
         y >= yMin &&
         y <= yMax
       ) {
+        if (ch.size === 2 && ch.xSampling === 1 && ch.ySampling === 1) {
+          // Full-resolution half channel (the usual RGB(A) case): one sample per pixel
+          const rowBase = (y - yMin) * width;
+          for (const { buf, stride, offset } of targets) {
+            let dst = rowBase * stride + offset;
+            for (let i = 0; i < ch.nx; i++, dst += stride) {
+              buf[dst] = half[view.getUint16(pos + i * 2, true)] ?? 0;
+            }
+          }
+          pos += lineBytes;
+          continue;
+        }
+
         // Rows covered by this sample line
         const firstSampleY = divp(yMin + ch.ySampling - 1, ch.ySampling) * ch.ySampling;
         const rowStart = y === firstSampleY ? yMin : y;
@@ -1316,7 +1340,7 @@ function writeScanlineBlock(unpacked: Uint8Array, header: EXRHeader, ctx: BlockC
 
         for (let i = 0; i < ch.nx; i++) {
           const off = pos + i * ch.size;
-          const value = ch.size === 2 ? halfToFloat(view.getUint16(off, true)) : view.getFloat32(off, true);
+          const value = ch.size === 2 ? (half[view.getUint16(off, true)] ?? 0) : view.getFloat32(off, true);
           const sx = firstSampleX + i * ch.xSampling;
           const colStart = i === 0 ? xMin : sx;
           const colEnd = Math.min(sx + ch.xSampling - 1, xMax);

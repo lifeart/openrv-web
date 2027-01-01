@@ -4,6 +4,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Viewer } from './Viewer';
+import { encodeEXR } from '../../export/EXRWriter';
+import { getFrameHDRImage, loadFrameImage, type SequenceFrame } from '../../utils/media/SequenceLoader';
 import { Session } from '../../core/session/Session';
 import { PaintEngine } from '../../paint/PaintEngine';
 import { DEFAULT_COLOR_ADJUSTMENTS } from './ColorControls';
@@ -1369,6 +1371,124 @@ describe('Viewer', () => {
       expect(mockGLRenderer.setDisplayColorState).toHaveBeenCalled();
 
       // Both methods should follow the same pattern: eagerly update glRenderer when it exists
+    });
+  });
+
+  describe('EXR sequence rendering', () => {
+    // jsdom has no ImageBitmap
+    class FakeImageBitmap {
+      width = 1;
+      height = 1;
+      close = vi.fn();
+    }
+
+    async function loadEXRFrame(index: number, value: number): Promise<SequenceFrame> {
+      const data = new Float32Array(4).fill(value);
+      const file = new File([encodeEXR({ width: 1, height: 1, data })], `shot_${index}.exr`);
+      const frame: SequenceFrame = { index, frameNumber: index, file };
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn(async () => new FakeImageBitmap()),
+      );
+      await loadFrameImage(frame);
+      vi.unstubAllGlobals();
+      return frame;
+    }
+
+    function showSequence(tv: TestableViewer, frames: SequenceFrame[], missingFrames: number[] = []) {
+      tv.session = {
+        ...tv.session,
+        isPlaying: false,
+        currentFrame: 1,
+        frameCount: frames.length,
+        currentSource: {
+          type: 'sequence' as const,
+          name: 'shot',
+          url: '',
+          width: 100,
+          height: 100,
+          duration: frames.length,
+          fps: 24,
+          sequenceFrames: frames,
+          sequenceFrameMap: new Map(frames.map((f) => [f.frameNumber, f])),
+          sequenceInfo: {
+            name: 'shot',
+            pattern: 'shot_#.exr',
+            frames,
+            startFrame: 0,
+            endFrame: frames.length - 1,
+            width: 100,
+            height: 100,
+            fps: 24,
+            missingFrames,
+            isHDR: true,
+          },
+        },
+        getSequenceFrameSync: () => frames[(tv.session.currentFrame ?? 1) - 1]?.image ?? null,
+        getSequenceFrameImage: vi.fn().mockResolvedValue(null),
+        getNearestLoadedSequenceFrameSync: () => frames.find((f) => f.image)?.image ?? null,
+        isUsingMediabunny: () => false,
+      } as unknown as TestableViewer['session'];
+    }
+
+    it('VWR-EXR-001: draws the float data, not the clamped 8-bit preview', async () => {
+      const tv = testable(viewer);
+      const frames = [await loadEXRFrame(0, 0.0012), await loadEXRFrame(1, 8)];
+      showSequence(tv, frames);
+      const manager = (viewer as any).glRendererManager;
+      const renderHDR = vi.spyOn(manager, 'renderHDRWithWebGL').mockReturnValue(true);
+      const release = vi.spyOn(manager, 'releaseImageTexture').mockImplementation(() => {});
+      const drawWithTransform = vi.spyOn(tv as any, 'drawWithTransform');
+
+      viewer.render();
+      expect(renderHDR.mock.lastCall![0]).toBe(getFrameHDRImage(frames[0]!));
+      expect(release).not.toHaveBeenCalled();
+
+      tv.session.currentFrame = 2;
+      viewer.render();
+      expect(renderHDR.mock.lastCall![0]).toBe(getFrameHDRImage(frames[1]!));
+      // Only the frame on screen keeps its texture.
+      expect(release.mock.calls.map(([image]) => image)).toEqual([getFrameHDRImage(frames[0]!)]);
+      expect(drawWithTransform).not.toHaveBeenCalled();
+    });
+
+    it('VWR-EXR-002: shows the nearest loaded frame in float while the current one loads', async () => {
+      const tv = testable(viewer);
+      const loaded = await loadEXRFrame(1, 2);
+      showSequence(tv, [{ index: 0, frameNumber: 0, file: new File(['x'], 'shot_0.exr') }, loaded]);
+      const renderHDR = vi.spyOn((viewer as any).glRendererManager, 'renderHDRWithWebGL').mockReturnValue(true);
+
+      viewer.render();
+
+      expect(renderHDR.mock.lastCall![0]).toBe(getFrameHDRImage(loaded));
+    });
+
+    it('VWR-EXR-003: falls back to the preview bitmap when WebGL cannot draw', async () => {
+      const tv = testable(viewer);
+      const frame = await loadEXRFrame(0, 0.5);
+      showSequence(tv, [frame]);
+      vi.spyOn((viewer as any).glRendererManager, 'renderHDRWithWebGL').mockReturnValue(false);
+      const drawWithTransform = vi.spyOn(tv as any, 'drawWithTransform').mockImplementation(() => {});
+
+      vi.stubGlobal('ImageBitmap', FakeImageBitmap);
+      viewer.render();
+      vi.unstubAllGlobals();
+      (tv.session as any).currentSource = null; // a delayed redraw must not need ImageBitmap
+
+      expect(drawWithTransform.mock.calls.map(([, element]) => element)).toContain(frame.image);
+    });
+
+    it('VWR-EXR-004: a missing frame shown as black is not drawn from float data', async () => {
+      const tv = testable(viewer);
+      const loaded = await loadEXRFrame(1, 2);
+      viewer.setMissingFrameMode('black');
+      showSequence(tv, [loaded], [0]);
+      const renderHDR = vi.spyOn((viewer as any).glRendererManager, 'renderHDRWithWebGL').mockReturnValue(true);
+
+      viewer.render();
+
+      expect(renderHDR).not.toHaveBeenCalled();
+      localStorage.removeItem('openrv-prefs-missing-frame-mode');
     });
   });
 

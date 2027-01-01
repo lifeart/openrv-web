@@ -110,6 +110,7 @@ import {
   drawBackgroundPattern,
 } from './BackgroundPatternControl';
 import { FrameInterpolator } from '../../utils/media/FrameInterpolator';
+import { getHDRImageForBitmap } from '../../utils/media/SequenceLoader';
 import { PlaylistTransitionEngine, type PlaylistTransitionProvider } from './ViewerPlaylistTransition';
 import { isViewerContentElement as isViewerContentElementUtil, getPixelCoordinates } from './ViewerInteraction';
 import {
@@ -1570,6 +1571,20 @@ export class Viewer implements ViewerAccessor {
     const { w, h } = this.interactionQuality.getEffectiveViewport(this.physicalWidth, this.physicalHeight);
     return this.glRendererManager.renderHDRWithWebGL(image, w, h);
   }
+  /** Sequence frame whose float texture is on the GPU. */
+  private sequenceTextureImage: import('../../core/image/Image').IPImage | null = null;
+
+  /**
+   * Keep only the texture of the sequence frame on screen. Every float frame
+   * uploads its own texture (about 190 MB with mipmaps at 4K), so playback would
+   * otherwise fill the GPU memory within seconds.
+   */
+  private keepOneSequenceTexture(image: import('../../core/image/Image').IPImage | null): void {
+    const previous = this.sequenceTextureImage;
+    if (previous === image) return;
+    if (previous) this.glRendererManager.releaseImageTexture(previous);
+    this.sequenceTextureImage = image;
+  }
   private deactivateHDRMode() {
     this.glRendererManager.deactivateHDRMode();
   }
@@ -1623,10 +1638,17 @@ export class Viewer implements ViewerAccessor {
     // on the canvas (no float bake available, see hdrOCIORoute.ts). With a
     // float bake, OCIO is applied inside the GL float pipeline, which also
     // feeds the WebGPU / Canvas2D HDR blits, so HDR stays on the GL path.
+    // A missing frame shown as black is painted on the 2D canvas.
+    const isHDRSequence =
+      source?.type === 'sequence' &&
+      source.sequenceInfo?.isHDR === true &&
+      !(this.missingFrameMode === 'black' && this.getMissingSequenceFrameNumber(this.session.currentFrame) !== null);
     const isCurrentHDR =
+      isHDRSequence ||
       source?.fileSourceNode?.isHDR() === true ||
       source?.videoSourceNode?.isHDR() === true ||
       source?.proceduralSourceNode != null;
+    if (!isHDRSequence) this.keepOneSequenceTexture(null);
     const hdrRoute = selectHDRSourceRoute({
       ocioActive: this.colorPipeline.isOCIOEnabled(),
       ocioFloatStage: this.colorPipeline.ocioGPUAvailable,
@@ -1914,6 +1936,19 @@ export class Viewer implements ViewerAccessor {
           .catch((err) => log.warn('Failed to fetch HDR video frame:', err));
       }
       // Fall through to SDR while waiting (element was set by the video path above)
+    } else if (isHDRSequence && hdrRoute === 'gl') {
+      // EXR/HDR sequence: draw the float data behind the frame picked above.
+      // Its bitmap is a clamped 8-bit preview that loses shadows and highlights;
+      // it stays the fallback when WebGL is not available.
+      const ipImage = element ? getHDRImageForBitmap(element as ImageBitmap) : null;
+      const cascadedIpImage = ipImage ? this.applyLUTMetadataCascade(ipImage) : null;
+      if (cascadedIpImage && this.renderHDRWithWebGL(cascadedIpImage, displayWidth, displayHeight)) {
+        this.keepOneSequenceTexture(cascadedIpImage);
+        this.updateCanvasPosition();
+        this.updateWipeLine();
+        return; // HDR sequence path complete
+      }
+      if (this.glRendererManager.hdrRenderActive) this.deactivateHDRMode();
     } else if (hdrFileSource && hdrRoute === 'gl') {
       const ipImage = hdrFileSource.getIPImage();
       // Apply LUT pipeline metadata cascade so the renderer sees the
@@ -3980,11 +4015,11 @@ export class Viewer implements ViewerAccessor {
       return;
     }
 
-    // Skip CPU effects prerender for HDR video — effects are handled by the
+    // Skip CPU effects prerender for HDR video and EXR/HDR sequences — effects are handled by the
     // WebGL shader pipeline, so the PrerenderBufferManager would only waste
     // memory caching unused SDR frames at full source resolution.
     const source = this.session.currentSource;
-    if (source?.videoSourceNode?.isHDR()) {
+    if (source?.videoSourceNode?.isHDR() || source?.sequenceInfo?.isHDR) {
       this.prerenderBuffer = null;
       return;
     }

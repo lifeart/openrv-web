@@ -778,12 +778,37 @@ describe('renderWorker', () => {
         __test__.setRenderer({
           renderImage: vi.fn(),
           renderSDRFrame: vi.fn(),
+          releaseImageTexture: vi.fn(),
         } as any);
       });
 
       afterEach(() => {
         postMessageSpy.mockRestore();
         __test__.setRenderer(null);
+      });
+
+      it('RW-049: each new image frees the texture of the previous one', () => {
+        const releaseImageTexture = vi.fn();
+        __test__.setRenderer({ renderImage: vi.fn(), releaseImageTexture } as any);
+        const render = (id: number) =>
+          handleMessage({
+            type: 'renderHDR',
+            id,
+            imageData: new Float32Array(4).buffer,
+            width: 1,
+            height: 1,
+            dataType: DATA_TYPE_CODES.float32,
+            channels: 4,
+          });
+
+        render(1);
+        releaseImageTexture.mockClear(); // an earlier test may have left an image
+        const first = __test__.getLastImage();
+        render(2);
+
+        expect(releaseImageTexture).toHaveBeenCalledTimes(1);
+        expect(releaseImageTexture).toHaveBeenCalledWith(first);
+        expect(__test__.getLastImage()).not.toBe(first);
       });
 
       it('RW-051: renderHDR with detached buffer sends renderError', () => {
@@ -1253,7 +1278,7 @@ describe('renderWorker', () => {
     });
 
     it('RW-SCOPE-003: an SDR frame clears the cached HDR image', () => {
-      __test__.setRenderer({ renderImage: vi.fn(), renderSDRFrame: vi.fn() } as any);
+      __test__.setRenderer({ renderImage: vi.fn(), renderSDRFrame: vi.fn(), releaseImageTexture: vi.fn() } as any);
       handleMessage(hdrMessage(4));
       expect(__test__.getLastImage()).not.toBeNull();
 

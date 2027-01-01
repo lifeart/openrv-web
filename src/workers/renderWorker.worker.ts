@@ -361,6 +361,7 @@ function handleMessage(msg: RenderWorkerMessage): void {
       try {
         // Use the ImageBitmap directly as texture source
         renderer.renderSDRFrame(msg.bitmap as unknown as HTMLCanvasElement);
+        if (lastImage) renderer.releaseImageTexture(lastImage);
         lastImage = null;
         // Close the bitmap after use to prevent memory leaks
         safeCloseBitmap(msg.bitmap);
@@ -392,6 +393,9 @@ function handleMessage(msg: RenderWorkerMessage): void {
       try {
         const image = reconstructIPImage(msg);
         renderer.renderImage(image, 0, 0, 1, 1);
+        // Every message builds a new IPImage with its own texture (about 190 MB
+        // for a 4K float frame), so drop the previous one.
+        if (lastImage) renderer.releaseImageTexture(lastImage);
         lastImage = image;
         post({ type: 'renderDone', id: msg.id });
       } catch (error) {
