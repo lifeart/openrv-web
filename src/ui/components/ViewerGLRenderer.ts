@@ -681,9 +681,18 @@ export class ViewerGLRenderer {
       // `await this._glRendererInitPromise` (via the `glRendererReady` getter).
       // We swallow rejections after logging to avoid an unhandled-rejection
       // warning, matching the existing worker-proxy fire-and-forget pattern.
+      const compiling = !renderer.isShaderReady();
       this._glRendererInitPromise = renderer
         .initAsync()
-        .then(() => renderer)
+        .then(() => {
+          // Until its shaders are compiled the renderer draws nothing, so a picture
+          // shown meanwhile is black and would stay so until the next change.
+          if (compiling && this._glRenderer === renderer) {
+            this.invalidateRenderCache();
+            this.ctx.scheduleRender();
+          }
+          return renderer;
+        })
         .catch((err) => {
           logger.warn('[Viewer] WebGL renderer initAsync failed:', err);
           return renderer;

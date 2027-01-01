@@ -277,6 +277,7 @@ export class Viewer implements ViewerAccessor {
 
   // Animation frame for smooth rendering
   private pendingRender = false;
+  private disposed = false;
 
   // Generation counter for async effects — incremented on each render() call
   // so that stale async operations can detect they've been superseded and bail out.
@@ -1253,7 +1254,7 @@ export class Viewer implements ViewerAccessor {
     // Skip scheduling to prevent render storm that starves the video decoder.
     if (this.session.isPlaying) return;
 
-    if (this.pendingRender) return;
+    if (this.pendingRender || this.disposed) return;
     this.pendingRender = true;
 
     requestAnimationFrame(() => {
@@ -4164,6 +4165,10 @@ export class Viewer implements ViewerAccessor {
   }
 
   dispose(): void {
+    // Drop a redraw that is already scheduled, and refuse later ones
+    this.disposed = true;
+    this.pendingRender = false;
+
     // Clean up DPR change listener
     this._dprCleanup?.();
     this._dprCleanup = null;

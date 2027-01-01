@@ -86,6 +86,47 @@ function hdrImage(primaries: 'bt2020' | 'bt709' = 'bt2020'): IPImage {
   });
 }
 
+describe('ViewerGLRenderer.ensureGLRenderer', () => {
+  async function createWithShaders(ready: boolean) {
+    // The OCIO float stage needs the main-thread renderer, so no worker is used
+    const ctx = { ...createContext(), getColorPipeline: () => ({ ocioGPUAvailable: true }) } as GLRendererContext;
+    const glr = new ViewerGLRenderer(ctx);
+    glr.createGLCanvas();
+    let compiled!: () => void;
+    const renderer = {
+      ...mockRenderer().renderer,
+      isShaderReady: vi.fn(() => ready),
+      getHDROutputMode: vi.fn(() => 'sdr'),
+      initAsync: vi.fn(() => new Promise<void>((resolve) => (compiled = resolve))),
+    };
+    createRendererMock.mockReset();
+    createRendererMock.mockReturnValue(renderer);
+    expect(glr.ensureGLRenderer()).toBe(renderer);
+    const initialized = glr.glRendererReady;
+    return { ctx, glr, finish: async () => (compiled(), await initialized) };
+  }
+
+  it('VGLR-INIT-001: redraws once the shaders are compiled', async () => {
+    const { ctx, glr, finish } = await createWithShaders(false);
+    const invalidate = vi.spyOn(glr, 'invalidateRenderCache');
+    expect(ctx.scheduleRender).not.toHaveBeenCalled();
+    await finish();
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(ctx.scheduleRender).toHaveBeenCalledTimes(1);
+  });
+
+  it('VGLR-INIT-002: does not redraw when the shaders were ready at once, or after dispose', async () => {
+    const ready = await createWithShaders(true);
+    await ready.finish();
+    expect(ready.ctx.scheduleRender).not.toHaveBeenCalled();
+
+    const disposed = await createWithShaders(false);
+    disposed.glr.dispose();
+    await disposed.finish();
+    expect(disposed.ctx.scheduleRender).not.toHaveBeenCalled();
+  });
+});
+
 describe('ViewerGLRenderer.renderFrameForExport', () => {
   let ctx: GLRendererContext;
   let glr: ViewerGLRenderer;

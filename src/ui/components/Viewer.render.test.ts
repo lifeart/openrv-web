@@ -1478,6 +1478,22 @@ describe('Viewer', () => {
       expect(drawWithTransform.mock.calls.map(([, element]) => element)).toContain(frame.image);
     });
 
+    it('VWR-EXR-007: a disposed viewer does not draw a redraw it had scheduled', () => {
+      const callbacks: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => callbacks.push(cb));
+      const render = vi.spyOn(viewer, 'render').mockImplementation(() => {});
+      (viewer as any).pendingRender = false;
+      viewer.refresh();
+      expect(callbacks).toHaveLength(1);
+
+      viewer.dispose();
+      viewer.refresh();
+      for (const cb of callbacks) cb(0);
+      vi.unstubAllGlobals();
+      expect(callbacks).toHaveLength(1);
+      expect(render).not.toHaveBeenCalled();
+    });
+
     it('VWR-EXR-006: playback waits for the render worker instead of queueing frames', async () => {
       const tv = testable(viewer);
       showSequence(tv, [await loadEXRFrame(0, 1)]);
