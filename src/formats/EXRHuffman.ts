@@ -1,7 +1,7 @@
 /**
  * EXRHuffman - OpenEXR Huffman decoder (ImfHuf.cpp `hufUncompress`)
  *
- * Used by PIZ compression. The compressed stream layout is:
+ * Used by PIZ and DWA compression. The compressed stream layout is:
  *
  *   uint32 LE  im          minimum symbol index in the code table
  *   uint32 LE  iM          maximum symbol index (also the run-length symbol)
@@ -185,7 +185,11 @@ export function hufUncompress(data: Uint8Array, nRaw: number): Uint16Array {
   let o = 0;
 
   while (bitPos < nBits) {
-    const prefix = bits.peek(bitPos, HUF_DECBITS);
+    // Same as bits.peek(bitPos, HUF_DECBITS), inlined: this runs once per symbol.
+    // Three bytes hold the 7 + 14 bits it can need; bytes past the end count as zero.
+    const byte = streamStart + (bitPos >>> 3);
+    const word = ((data[byte] ?? 0) << 16) | ((data[byte + 1] ?? 0) << 8) | (data[byte + 2] ?? 0);
+    const prefix = (word >> (24 - HUF_DECBITS - (bitPos & 7))) & (HUF_DECSIZE - 1);
     let sym: number;
     const l = fastLen[prefix] ?? 0;
     if (l > 0) {

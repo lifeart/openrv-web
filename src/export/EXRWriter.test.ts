@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   encodeEXR,
-  floatToHalfBits,
   chromaticitiesForColorSpace,
   CHROMATICITIES_REC709,
   CHROMATICITIES_REC2020,
   CHROMATICITIES_P3_D65,
 } from './EXRWriter';
+import { floatToHalfBits } from '../formats/EXRHalf';
 import { decodeEXR, EXRCompression, EXRPixelType } from '../formats/EXRDecoder';
 
 /** Reference IEEE 754 half -> float decode. */

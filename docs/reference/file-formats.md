@@ -35,7 +35,8 @@ This page lists all file formats supported by OpenRV Web.
 
 EXR decoding supports:
 
-- **Compression**: NONE (uncompressed), RLE, ZIP, ZIPS, PIZ (wavelet), PXR24 (lossy for float, lossless for half), DWAA and DWAB (DCT)
+- **Compression**: NONE (uncompressed), RLE, ZIP, ZIPS, PIZ (wavelet), PXR24 (lossy for float, lossless for half), B44 and B44A (lossy, fixed rate), DWAA and DWAB (lossy, DCT)
+- **Damaged files**: the readable blocks are shown, the rest stays empty, and a message says how much is missing
 - **Multi-layer**: Named layers with AOV selection and channel remapping
 - **Multi-view**: Separate left/right eye views are parsed and per-view decoding is wired to the stereo renderer via the separate input format; the user must enable a stereo display mode to view left/right eyes independently
 - **Data/Display windows**: Separate data and display window regions

@@ -10,17 +10,14 @@
  * - INCREASING_Y and DECREASING_Y line order (chunks are placed by their own y)
  * - Scanline and ONE_LEVEL tiled images
  * - Deep scanline images (deepscanline) with front-to-back Over compositing
- * - Uncompressed (NONE), RLE, ZIP, ZIPS, PIZ, PXR24, DWAA, and DWAB compression
+ * - Uncompressed (NONE), RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, and DWAB compression
  * - Data window / display window handling
  * - Multi-part EXR files (scanline and tiled parts; part selection via partIndex)
  *
  * Not yet supported:
  * - MIPMAP and RIPMAP tiled images
  * - Deep tiled images (deeptile)
- * - B44, B44A compression
- * - DWAA/DWAB: the DWA codec does not implement the full OpenEXR DWA format
- *   (channel rules, CSC, non-linear quantisation tables), so lossy DWA blocks
- *   from real files fail to decode. Blocks stored uncompressed still work.
+ * - HTJ2K compression (OpenEXR 3.4)
  *
  * Based on the OpenEXR file format specification.
  */
@@ -34,12 +31,18 @@ import {
   namedPrimariesForChromaticities,
 } from '../color/ColorPrimariesMath';
 import { decompressPIZ } from './EXRPIZCodec';
+import { decompressB44 } from './EXRB44Codec';
+import { blockByteSize, divp, EXRPixelType, modp, numSamples, type BlockContext } from './EXRBlockLayout';
+import { expandRLE, inflateRaw, reconstructPredictor } from './EXRByteCoding';
 import { decompressDWA } from './EXRDWACodec';
+import { getHalfToFloatTable, halfToFloat } from './EXRHalf';
 import { validateImageDimensions } from './shared';
 import { DecoderError } from '../core/errors';
 import { Logger } from '../utils/Logger';
 
 const logger = new Logger('EXRDecoder');
+
+export { EXRPixelType };
 
 // EXR magic number
 const EXR_MAGIC = 0x01312f76;
@@ -66,13 +69,6 @@ export enum EXRCompression {
   B44A = 7,
   DWAA = 8,
   DWAB = 9,
-}
-
-// Channel pixel types
-export enum EXRPixelType {
-  UINT = 0,
-  HALF = 1,
-  FLOAT = 2,
 }
 
 // Line order
@@ -169,6 +165,16 @@ export interface EXRDecodeResult {
   decodedPartIndex?: number;
   /** Set when `data` is reduced: the image is 1/downscale of the file's size. */
   downscale?: number;
+  /** Set when part of the file could not be read. The missing area is transparent black. */
+  damage?: EXRDamage;
+}
+
+/** How much of a damaged or unfinished file is missing. */
+export interface EXRDamage {
+  /** Scanline blocks or tiles that could not be read */
+  missingBlocks: number;
+  /** Scanline blocks or tiles the image should have */
+  totalBlocks: number;
 }
 
 /**
@@ -367,49 +373,6 @@ class EXRDataReader {
   getBuffer(): ArrayBuffer {
     return this.view.buffer as ArrayBuffer;
   }
-}
-
-/**
- * Convert half-precision float (16-bit) to single-precision float (32-bit)
- */
-function halfToFloat(h: number): number {
-  const sign = (h & 0x8000) >> 15;
-  const exponent = (h & 0x7c00) >> 10;
-  const fraction = h & 0x03ff;
-
-  if (exponent === 0) {
-    if (fraction === 0) {
-      // Zero
-      return sign === 0 ? 0 : -0;
-    }
-    // Subnormal number
-    const value = fraction / 1024;
-    return sign === 0 ? value * Math.pow(2, -14) : -value * Math.pow(2, -14);
-  }
-
-  if (exponent === 31) {
-    if (fraction === 0) {
-      // Infinity
-      return sign === 0 ? Infinity : -Infinity;
-    }
-    // NaN
-    return NaN;
-  }
-
-  // Normalized number
-  const value = 1 + fraction / 1024;
-  const result = value * Math.pow(2, exponent - 15);
-  return sign === 0 ? result : -result;
-}
-
-/** All 65536 half values as float32; a lookup is far faster than computing each sample. */
-let halfToFloatTable: Float32Array | null = null;
-function getHalfToFloatTable(): Float32Array {
-  if (!halfToFloatTable) {
-    halfToFloatTable = new Float32Array(65536);
-    for (let h = 0; h < 65536; h++) halfToFloatTable[h] = halfToFloat(h);
-  }
-  return halfToFloatTable;
 }
 
 /**
@@ -802,6 +765,8 @@ function parseBox2i(reader: EXRDataReader): EXRBox2i {
 function getLinesPerBlock(compression: EXRCompression): number {
   switch (compression) {
     case EXRCompression.PIZ:
+    case EXRCompression.B44:
+    case EXRCompression.B44A:
     case EXRCompression.DWAA:
       return 32;
     case EXRCompression.ZIP:
@@ -814,49 +779,8 @@ function getLinesPerBlock(compression: EXRCompression): number {
   }
 }
 
-/** Floor division (OpenEXR `divp`). */
-function divp(a: number, b: number): number {
-  return Math.floor(a / b);
-}
-
-/** Modulo with the sign of the divisor (OpenEXR `modp`). */
-function modp(a: number, b: number): number {
-  return ((a % b) + b) % b;
-}
-
-/** Number of samples of a channel with sampling `s` in the inclusive range [a, b] (OpenEXR `numSamples`). */
-function numSamples(s: number, a: number, b: number): number {
-  const a1 = divp(a, s);
-  const b1 = divp(b, s);
-  return b1 - a1 + (a1 * s < a ? 0 : 1);
-}
-
 function pixelTypeSize(pixelType: EXRPixelType): number {
   return pixelType === EXRPixelType.HALF ? 2 : 4;
-}
-
-/** Per-channel layout of one decoded block (scanline block or tile). */
-interface BlockChannel {
-  pixelType: EXRPixelType;
-  /** Bytes per sample */
-  size: number;
-  xSampling: number;
-  ySampling: number;
-  /** Samples per line inside the block */
-  nx: number;
-}
-
-/** Geometry of one block, used by all codecs to size and lay out decompressed data. */
-interface BlockContext {
-  /** Absolute x of the first pixel column */
-  xMin: number;
-  /** Pixel width of the block */
-  width: number;
-  /** Absolute y of the first line */
-  y0: number;
-  /** Number of lines in the block */
-  numLines: number;
-  channels: BlockChannel[];
 }
 
 function makeBlockContext(
@@ -876,30 +800,17 @@ function makeBlockContext(
       const xSampling = ignoreSampling ? 1 : ch.xSampling;
       const ySampling = ignoreSampling ? 1 : ch.ySampling;
       return {
+        name: ch.name,
         pixelType: ch.pixelType,
         size: pixelTypeSize(ch.pixelType),
         xSampling,
         ySampling,
         nx: numSamples(xSampling, xMin, xMin + width - 1),
+        ny: numSamples(ySampling, y0, y0 + numLines - 1),
+        pLinear: ch.pLinear !== 0,
       };
     }),
   };
-}
-
-/** Uncompressed byte size of a block in standard EXR scanline layout. */
-function blockByteSize(ctx: BlockContext): number {
-  let total = 0;
-  for (let line = 0; line < ctx.numLines; line++) {
-    const y = ctx.y0 + line;
-    for (const ch of ctx.channels) {
-      if (modp(y, ch.ySampling) === 0) total += ch.nx * ch.size;
-    }
-  }
-  return total;
-}
-
-function isSubsampled(ctx: BlockContext): boolean {
-  return ctx.channels.some((ch) => ch.xSampling !== 1 || ch.ySampling !== 1);
 }
 
 /**
@@ -928,96 +839,22 @@ async function decompressBlock(
       return decompressRLE(packedData, uncompressedSize);
 
     case EXRCompression.PIZ:
-      return decompressPIZ(
-        packedData,
-        uncompressedSize,
-        ctx.channels.map((ch) => ({
-          size: ch.size,
-          nx: ch.nx,
-          ny: numSamples(ch.ySampling, ctx.y0, ctx.y0 + ctx.numLines - 1),
-          ySampling: ch.ySampling,
-        })),
-        ctx.y0,
-        ctx.numLines,
-      );
+      return decompressPIZ(packedData, uncompressedSize, ctx.channels, ctx.y0, ctx.numLines);
 
     case EXRCompression.PXR24:
       return await decompressPXR24(packedData, uncompressedSize, ctx);
 
+    case EXRCompression.B44:
+    case EXRCompression.B44A:
+      return decompressB44(packedData, uncompressedSize, ctx);
+
     case EXRCompression.DWAA:
     case EXRCompression.DWAB:
-      if (isSubsampled(ctx)) {
-        throw new DecoderError('EXR', 'DWA compression with subsampled channels is not supported');
-      }
-      return decompressDWA(
-        packedData,
-        uncompressedSize,
-        ctx.width,
-        ctx.numLines,
-        ctx.channels.map((ch) => ch.size),
-      );
+      return await decompressDWA(packedData, uncompressedSize, ctx);
 
     default:
       throw new DecoderError('EXR', `Unsupported EXR compression: ${compression}`);
   }
-}
-
-/**
- * Inflate zlib/deflate compressed data.
- * Shared by ZIP and PXR24 decompression.
- *
- * Uses Node.js zlib.inflateSync when available (avoids stray Z_BUF_ERROR
- * from DecompressionStream in some Node.js versions), falls back to
- * DecompressionStream for browser environments.
- */
-async function inflateRaw(compressedData: Uint8Array): Promise<Uint8Array> {
-  // Prefer Node.js synchronous inflate to avoid DecompressionStream Z_BUF_ERROR
-  const nodeProcess = (globalThis as { process?: { versions?: { node?: string } } }).process;
-  if (nodeProcess?.versions?.node) {
-    try {
-      // Dynamic import to keep browser bundle clean
-      const zlib = await (Function('return import("node:zlib")')() as Promise<{
-        inflateSync: (buf: Uint8Array) => Uint8Array;
-      }>);
-      return new Uint8Array(zlib.inflateSync(compressedData));
-    } catch (error) {
-      // Fall through to DecompressionStream
-      logger.debug('Node zlib inflate failed; falling back to DecompressionStream', { error });
-    }
-  }
-
-  if (typeof DecompressionStream === 'undefined') {
-    throw new DecoderError('EXR', 'Decompression requires DecompressionStream support');
-  }
-
-  const ds = new DecompressionStream('deflate');
-  const writer = ds.writable.getWriter();
-  const reader = ds.readable.getReader();
-
-  // Write compressed data - need to create a new Uint8Array to ensure ArrayBuffer type
-  writer.write(new Uint8Array(compressedData));
-  writer.close();
-
-  // Read decompressed data
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    totalLength += value.length;
-  }
-
-  // Combine chunks
-  const result = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.length;
-  }
-
-  return result;
 }
 
 /**
@@ -1029,33 +866,6 @@ async function decompressZlib(compressedData: Uint8Array, uncompressedSize: numb
     throw new DecoderError('EXR', `ZIP: inflated ${result.length} bytes, expected ${uncompressedSize}`);
   }
   return reconstructPredictor(result);
-}
-
-/**
- * Undo the byte predictor and byte-interleaving applied by OpenEXR's ZIP and
- * RLE compressors (ImfZip.cpp `reconstruct` + `interleave`):
- *
- * 1. Predictor: `t[i] = t[i-1] + t[i] - 128` (mod 256).
- * 2. Interleave: the first ceil(n/2) bytes hold the even output bytes and the
- *    remaining bytes the odd ones.
- */
-function reconstructPredictor(data: Uint8Array): Uint8Array {
-  const n = data.length;
-  const t = new Uint8Array(data);
-  for (let i = 1; i < n; i++) {
-    t[i] = ((t[i - 1] ?? 0) + (t[i] ?? 0) - 128) & 0xff;
-  }
-
-  const out = new Uint8Array(n);
-  const half = (n + 1) >> 1;
-  let s1 = 0;
-  let s2 = half;
-  let o = 0;
-  while (o < n) {
-    out[o++] = t[s1++] ?? 0;
-    if (o < n) out[o++] = t[s2++] ?? 0;
-  }
-  return out;
 }
 
 /**
@@ -1138,40 +948,10 @@ async function decompressPXR24(
 }
 
 /**
- * Decompress RLE data (ImfRle.cpp `rleUncompress`), then undo the byte
- * predictor/interleave like ZIP. A negative (signed) count byte introduces
- * `-count` literal bytes; a non-negative count repeats the next byte
- * `count + 1` times.
+ * Decompress RLE data, then undo the byte predictor/interleave like ZIP.
  */
 function decompressRLE(compressedData: Uint8Array, uncompressedSize: number): Uint8Array {
-  const raw = new Uint8Array(uncompressedSize);
-  let srcPos = 0;
-  let dstPos = 0;
-
-  while (srcPos < compressedData.length) {
-    const count = ((compressedData[srcPos++] ?? 0) << 24) >> 24; // signed byte
-    if (count < 0) {
-      const n = -count;
-      if (dstPos + n > uncompressedSize || srcPos + n > compressedData.length) {
-        throw new DecoderError('EXR', 'RLE: literal run overflows block');
-      }
-      raw.set(compressedData.subarray(srcPos, srcPos + n), dstPos);
-      srcPos += n;
-      dstPos += n;
-    } else {
-      const n = count + 1;
-      if (dstPos + n > uncompressedSize || srcPos >= compressedData.length) {
-        throw new DecoderError('EXR', 'RLE: repeat run overflows block');
-      }
-      raw.fill(compressedData[srcPos++] ?? 0, dstPos, dstPos + n);
-      dstPos += n;
-    }
-  }
-
-  if (dstPos !== uncompressedSize) {
-    throw new DecoderError('EXR', `RLE: decoded ${dstPos} bytes, expected ${uncompressedSize}`);
-  }
-  return reconstructPredictor(raw);
+  return reconstructPredictor(expandRLE(compressedData, uncompressedSize));
 }
 
 /** Destination for one source channel: `buf[pixelIndex * stride + offset]`. */
@@ -1368,6 +1148,72 @@ function writeScanlineBlock(unpacked: Uint8Array, header: EXRHeader, ctx: BlockC
 }
 
 /**
+ * Keeps track of which blocks of an image were decoded, so that a damaged or
+ * unfinished file still shows the blocks that survived.
+ */
+class BlockLog {
+  private readonly decoded: Uint8Array;
+  private firstError: unknown = null;
+  private decodedCount = 0;
+
+  constructor(readonly total: number) {
+    this.decoded = new Uint8Array(total);
+  }
+
+  get done(): boolean {
+    return this.decodedCount === this.total;
+  }
+
+  markDecoded(index: number): void {
+    if (this.decoded[index] !== 0) return; // out of range, or a second copy of a block
+    this.decoded[index] = 1;
+    this.decodedCount++;
+  }
+
+  fail(error: unknown): void {
+    this.firstError ??= error;
+  }
+
+  /**
+   * Call once everything readable has been read. Passes every missing block to
+   * `clear` and returns the damage, if any. Throws when not one block was readable.
+   */
+  finish(clear: (index: number) => void): EXRDamage | undefined {
+    if (this.done) return undefined;
+    if (this.decodedCount === 0) throw this.firstError ?? new DecoderError('EXR', 'No image data found in EXR file');
+    for (let i = 0; i < this.total; i++) {
+      if (this.decoded[i] === 0) clear(i);
+    }
+    const damage = { missingBlocks: this.total - this.decodedCount, totalBlocks: this.total };
+    logger.warn(`Damaged EXR: ${damage.missingBlocks} of ${damage.totalBlocks} blocks could not be read`, {
+      error: this.firstError,
+    });
+    return damage;
+  }
+}
+
+/** Decoded RGBA pixels, and what is missing from them. */
+interface DecodedPixels {
+  data: Float32Array;
+  damage?: EXRDamage;
+}
+
+/** Number of scanline blocks in the image. */
+function countScanlineBlocks(header: EXRHeader): number {
+  const { yMin, yMax } = header.dataWindow;
+  return Math.ceil((yMax - yMin + 1) / getLinesPerBlock(header.compression));
+}
+
+/** Convert luma/chroma, then clear the lines of scanline blocks that could not be read. */
+function finishScanlineBlocks(header: EXRHeader, out: ScanlineOutput, log: BlockLog): DecodedPixels {
+  const data = finishScanlineOutput(out);
+  const rowsPerBlock = getLinesPerBlock(header.compression);
+  const rowSize = out.width * 4;
+  const damage = log.finish((i) => data.fill(0, i * rowsPerBlock * rowSize, (i + 1) * rowsPerBlock * rowSize));
+  return { data, damage };
+}
+
+/**
  * Decode one scanline chunk (y + packed data) into the output.
  */
 async function decodeScanlineChunk(
@@ -1404,35 +1250,60 @@ async function decodeScanlineImage(
   reader: EXRDataReader,
   header: EXRHeader,
   channelMapping?: Map<string, string>,
-): Promise<Float32Array> {
+): Promise<DecodedPixels> {
   const outputMapping = resolveOutputMapping(header, channelMapping);
   const out = createScanlineOutput(header, outputMapping);
+  const log = new BlockLog(countScanlineBlocks(header));
 
-  await forEachScanlineChunk(reader, header, (y, packedData) => decodeScanlineChunk(header, y, packedData, out));
+  await forEachScanlineChunk(reader, header, log, (y, packedData) => decodeScanlineChunk(header, y, packedData, out));
 
-  return finishScanlineOutput(out);
+  return finishScanlineBlocks(header, out, log);
 }
 
-/** Read every chunk of a single-part scanline image, in offset-table order where the table is usable. */
+/**
+ * Read every chunk of a single-part scanline image, in offset-table order where the table is usable.
+ * Chunks that cannot be read or decoded are recorded in `log`.
+ */
 async function forEachScanlineChunk(
   reader: EXRDataReader,
   header: EXRHeader,
+  log: BlockLog,
   decode: (y: number, packedData: Uint8Array) => Promise<void>,
 ): Promise<void> {
-  const height = header.dataWindow.yMax - header.dataWindow.yMin + 1;
-  const numBlocks = Math.ceil(height / getLinesPerBlock(header.compression));
   const offsets: bigint[] = [];
-  for (let i = 0; i < numBlocks; i++) {
+  for (let i = 0; i < log.total; i++) {
     offsets.push(reader.readUint64());
   }
 
   const useOffsets = isOffsetTableUsable(offsets, reader.position, reader.byteLength);
-  for (let blockIdx = 0; blockIdx < numBlocks; blockIdx++) {
+  for (let blockIdx = 0; blockIdx < log.total; blockIdx++) {
     if (useOffsets) reader.position = Number(offsets[blockIdx] ?? 0n);
-    const y = reader.readInt32();
-    const packedSize = reader.readInt32();
-    const packedData = reader.readBytes(packedSize);
-    await decode(y, packedData);
+    let y: number;
+    let packedData: Uint8Array;
+    try {
+      y = reader.readInt32();
+      packedData = reader.readBytes(reader.readInt32());
+    } catch (error) {
+      log.fail(error);
+      if (useOffsets) continue;
+      break; // without offsets there is no way to find the next chunk
+    }
+    await decodeScanlineBlock(header, log, y, () => decode(y, packedData));
+  }
+}
+
+/** Run `decode` for the scanline block that starts at `y` and record the outcome. */
+async function decodeScanlineBlock(
+  header: EXRHeader,
+  log: BlockLog,
+  y: number,
+  decode: () => Promise<void>,
+): Promise<void> {
+  try {
+    await decode();
+    log.markDecoded((y - header.dataWindow.yMin) / getLinesPerBlock(header.compression));
+  } catch (error) {
+    log.fail(error);
   }
 }
 
@@ -1500,7 +1371,7 @@ async function decodeScanlineImageReduced(
   header: EXRHeader,
   channelMapping: Map<string, string>,
   factor: number,
-): Promise<{ data: Float32Array; width: number; height: number } | null> {
+): Promise<(DecodedPixels & { width: number; height: number }) | null> {
   const { dataWindow, displayWindow, channels } = header;
   const sameWindow =
     dataWindow.xMin === displayWindow.xMin &&
@@ -1527,7 +1398,8 @@ async function decodeScanlineImageReduced(
   }
   const half = getHalfToFloatTable();
 
-  await forEachScanlineChunk(reader, header, async (y0, packedData) => {
+  const log = new BlockLog(countScanlineBlocks(header));
+  await forEachScanlineChunk(reader, header, log, async (y0, packedData) => {
     if (y0 < dataWindow.yMin || y0 > dataWindow.yMax) {
       throw new DecoderError(
         'EXR',
@@ -1564,7 +1436,15 @@ async function decodeScanlineImageReduced(
     }
   });
 
-  return { data, width, height };
+  // A reduced row that lacks some of its lines would be too dark: clear it whole.
+  const linesPerBlock = getLinesPerBlock(header.compression);
+  const damage = log.finish((i) => {
+    const firstRow = Math.floor((i * linesPerBlock) / factor);
+    const lastRow = Math.min(height, Math.ceil(((i + 1) * linesPerBlock) / factor));
+    data.fill(0, firstRow * width * 4, lastRow * width * 4);
+  });
+
+  return { data, width, height, damage };
 }
 
 /**
@@ -1691,14 +1571,19 @@ function computeTotalTileOffsets(width: number, height: number, tileDesc: EXRTil
 }
 
 /**
- * Decode tiled image data. For multi-level (mipmap/ripmap) files,
- * only level 0 (full resolution) is decoded.
+ * Decode tiled image data. For multi-level images (MIPMAP/RIPMAP) only level 0
+ * (full resolution) is decoded.
+ *
+ * Tiles are read one after another in file order. In a multi-part file
+ * (`partIndex` given) every tile starts with its part number, and tiles of
+ * other parts are skipped. Reading stops at the end of a truncated file.
  */
 async function decodeTiledImage(
   reader: EXRDataReader,
   header: EXRHeader,
   channelMapping?: Map<string, string>,
-): Promise<Float32Array> {
+  partIndex?: number,
+): Promise<DecodedPixels> {
   const dataWindow = header.dataWindow;
   const width = dataWindow.xMax - dataWindow.xMin + 1;
   const height = dataWindow.yMax - dataWindow.yMin + 1;
@@ -1708,6 +1593,7 @@ async function decodeTiledImage(
   }
   const tileXSize = tileDesc.xSize;
   const tileYSize = tileDesc.ySize;
+  const isMultiPart = partIndex !== undefined;
 
   // Same output routing as scanline images, including Y/RY/BY -> RGB.
   const out = createScanlineOutput(header, resolveOutputMapping(header, channelMapping));
@@ -1715,222 +1601,97 @@ async function decodeTiledImage(
   // Compute tile grid for level 0 (full resolution)
   const numXTiles = Math.ceil(width / tileXSize);
   const numYTiles = Math.ceil(height / tileYSize);
-  validateTileCount(numXTiles, numYTiles, 'tiled image level 0');
-  const level0Tiles = numXTiles * numYTiles;
+  validateTileCount(numXTiles, numYTiles, `${isMultiPart ? 'multi-part ' : ''}tiled image level 0`);
+  const log = new BlockLog(numXTiles * numYTiles);
 
-  // Read offset table - for multi-level images, this includes all levels
-  const totalOffsets = computeTotalTileOffsets(width, height, tileDesc);
-  const offsets: bigint[] = [];
-  for (let i = 0; i < totalOffsets; i++) {
-    offsets.push(reader.readUint64());
-  }
+  // The offset table covers all levels. Multi-part files have theirs read already.
+  if (!isMultiPart) reader.skip(computeTotalTileOffsets(width, height, tileDesc) * 8);
 
-  // Read and decode tiles - only process level 0 tiles, skip others
-  let level0Decoded = 0;
-  for (let tileIdx = 0; level0Decoded < level0Tiles; tileIdx++) {
-    const tileX = reader.readInt32();
-    const tileY = reader.readInt32();
-    const tileLevelX = reader.readInt32();
-    const tileLevelY = reader.readInt32();
-    const packedSize = reader.readInt32();
-
-    // Skip non-level-0 tiles (mipmap/ripmap lower resolution levels)
-    if (tileLevelX !== 0 || tileLevelY !== 0) {
-      reader.skip(packedSize);
-      continue;
-    }
-    level0Decoded++;
-
-    // Compute actual tile pixel position and dimensions
-    const tilePixelX = tileX * tileXSize;
-    const tilePixelY = tileY * tileYSize;
-    const actualTileWidth = Math.min(tileXSize, width - tilePixelX);
-    const actualTileHeight = Math.min(tileYSize, height - tilePixelY);
-
-    if (actualTileWidth <= 0 || actualTileHeight <= 0) {
-      reader.skip(packedSize);
-      continue;
-    }
-
-    // Calculate tile scanline size for decompression
-    const tileScanlineBytes = header.channels.reduce(
-      (sum, ch) => sum + pixelTypeSize(ch.pixelType) * actualTileWidth,
-      0,
-    );
-
-    const packedData = reader.readBytes(packedSize);
-
-    // Tiles never use channel subsampling; tile lines are relative to the tile.
-    const tileCtx = makeBlockContext(header.channels, 0, actualTileWidth, 0, actualTileHeight, true);
-    const unpackedData = await decompressBlock(packedData, header.compression, tileCtx);
-
-    // Parse channel data from unpacked tile data
-    const dataView = new DataView(unpackedData.buffer, unpackedData.byteOffset, unpackedData.byteLength);
-
-    for (let line = 0; line < actualTileHeight; line++) {
-      const outputY = tilePixelY + line;
-      if (outputY < 0 || outputY >= height) continue;
-
-      let channelOffset = 0;
-
-      for (const ch of header.channels) {
-        const channelBytes = ch.pixelType === EXRPixelType.HALF ? 2 : 4;
-        const lineDataOffset = line * tileScanlineBytes + channelOffset;
-
-        const targets = out.targets.get(ch.name);
-
-        if (targets) {
-          for (let x = 0; x < actualTileWidth; x++) {
-            const outputX = tilePixelX + x;
-            if (outputX >= width) continue;
-
-            const srcOffset = lineDataOffset + x * channelBytes;
-
-            let value: number;
-            if (ch.pixelType === EXRPixelType.HALF) {
-              const half = dataView.getUint16(srcOffset, true);
-              value = halfToFloat(half);
-            } else {
-              value = dataView.getFloat32(srcOffset, true);
-            }
-
-            const pixel = outputY * width + outputX;
-            for (const t of targets) t.buf[pixel * t.stride + t.offset] = value;
-          }
-        }
-
-        channelOffset += actualTileWidth * channelBytes;
-      }
-    }
-  }
-
-  return finishScanlineOutput(out);
-}
-
-/**
- * Decode tiled image data from a multi-part EXR file.
- * Multi-part chunks have an extra part number field before each tile block.
- */
-async function decodeMultiPartTiledImage(
-  reader: EXRDataReader,
-  header: EXRHeader,
-  targetPartIndex: number,
-  channelMapping?: Map<string, string>,
-): Promise<Float32Array> {
-  const dataWindow = header.dataWindow;
-  const width = dataWindow.xMax - dataWindow.xMin + 1;
-  const height = dataWindow.yMax - dataWindow.yMin + 1;
-  const tileDesc = header.tileDesc;
-  if (!tileDesc) {
-    throw new DecoderError('EXR', 'Tiled EXR file missing tiles attribute');
-  }
-  const tileXSize = tileDesc.xSize;
-  const tileYSize = tileDesc.ySize;
-
-  // Same output routing as scanline images, including Y/RY/BY -> RGB.
-  const out = createScanlineOutput(header, resolveOutputMapping(header, channelMapping));
-
-  // Level 0 tile count (full resolution)
-  const numXTiles = Math.ceil(width / tileXSize);
-  const numYTiles = Math.ceil(height / tileYSize);
-  validateTileCount(numXTiles, numYTiles, 'multi-part tiled image level 0');
-  const level0Tiles = numXTiles * numYTiles;
-
-  const MAX_CHUNKS = level0Tiles * 1024 * 2;
-  let totalChunksRead = 0;
-  let level0Decoded = 0;
-
-  for (let tileIdx = 0; level0Decoded < level0Tiles; tileIdx++) {
-    if (++totalChunksRead > MAX_CHUNKS) {
+  const MAX_CHUNKS = log.total * 1024 * 2; // generous upper bound for other levels and interleaved parts
+  let chunksRead = 0;
+  let level0Read = 0;
+  while (level0Read < log.total) {
+    if (++chunksRead > MAX_CHUNKS) {
       throw new DecoderError('EXR', 'Too many chunks read while seeking target part, file may be corrupt');
     }
-
-    const partNumber = reader.readInt32();
-    if (partNumber !== targetPartIndex) {
-      // Skip this tile - belongs to different part
-      reader.readInt32(); // tileX
-      reader.readInt32(); // tileY
-      reader.readInt32(); // levelX
-      reader.readInt32(); // levelY
+    let tileX: number;
+    let tileY: number;
+    let packedData: Uint8Array;
+    try {
+      const isOurs = !isMultiPart || reader.readInt32() === partIndex;
+      tileX = reader.readInt32();
+      tileY = reader.readInt32();
+      const levelX = reader.readInt32();
+      const levelY = reader.readInt32();
       const packedSize = reader.readInt32();
-      reader.skip(packedSize);
-      continue;
-    }
-
-    const tileX = reader.readInt32();
-    const tileY = reader.readInt32();
-    const tileLevelX = reader.readInt32();
-    const tileLevelY = reader.readInt32();
-    const packedSize = reader.readInt32();
-
-    // Skip non-level-0 tiles (mipmap/ripmap lower resolution levels)
-    if (tileLevelX !== 0 || tileLevelY !== 0) {
-      reader.skip(packedSize);
-      continue;
-    }
-    level0Decoded++;
-
-    const tilePixelX = tileX * tileXSize;
-    const tilePixelY = tileY * tileYSize;
-    const actualTileWidth = Math.min(tileXSize, width - tilePixelX);
-    const actualTileHeight = Math.min(tileYSize, height - tilePixelY);
-
-    if (actualTileWidth <= 0 || actualTileHeight <= 0) {
-      reader.skip(packedSize);
-      continue;
-    }
-
-    const tileScanlineBytes = header.channels.reduce(
-      (sum, ch) => sum + pixelTypeSize(ch.pixelType) * actualTileWidth,
-      0,
-    );
-
-    const packedData = reader.readBytes(packedSize);
-
-    // Tiles never use channel subsampling; tile lines are relative to the tile.
-    const tileCtx = makeBlockContext(header.channels, 0, actualTileWidth, 0, actualTileHeight, true);
-    const unpackedData = await decompressBlock(packedData, header.compression, tileCtx);
-
-    const dataView = new DataView(unpackedData.buffer, unpackedData.byteOffset, unpackedData.byteLength);
-
-    for (let line = 0; line < actualTileHeight; line++) {
-      const outputY = tilePixelY + line;
-      if (outputY < 0 || outputY >= height) continue;
-
-      let channelOffset = 0;
-
-      for (const ch of header.channels) {
-        const channelBytes = ch.pixelType === EXRPixelType.HALF ? 2 : 4;
-        const lineDataOffset = line * tileScanlineBytes + channelOffset;
-
-        const targets = out.targets.get(ch.name);
-
-        if (targets) {
-          for (let x = 0; x < actualTileWidth; x++) {
-            const outputX = tilePixelX + x;
-            if (outputX >= width) continue;
-
-            const srcOffset = lineDataOffset + x * channelBytes;
-
-            let value: number;
-            if (ch.pixelType === EXRPixelType.HALF) {
-              const half = dataView.getUint16(srcOffset, true);
-              value = halfToFloat(half);
-            } else {
-              value = dataView.getFloat32(srcOffset, true);
-            }
-
-            const pixel = outputY * width + outputX;
-            for (const t of targets) t.buf[pixel * t.stride + t.offset] = value;
-          }
-        }
-
-        channelOffset += actualTileWidth * channelBytes;
+      // Skip other parts, and the lower resolution levels of a mipmap or ripmap
+      if (!isOurs || levelX !== 0 || levelY !== 0) {
+        reader.skip(packedSize);
+        continue;
       }
+      packedData = reader.readBytes(packedSize);
+    } catch (error) {
+      log.fail(error);
+      break;
+    }
+    level0Read++;
+    if (tileX < 0 || tileX >= numXTiles || tileY < 0 || tileY >= numYTiles) continue;
+
+    try {
+      await decodeTile(header, tileX, tileY, packedData, out);
+      log.markDecoded(tileY * numXTiles + tileX);
+    } catch (error) {
+      log.fail(error);
     }
   }
 
-  return finishScanlineOutput(out);
+  const data = finishScanlineOutput(out);
+  const damage = log.finish((i) => {
+    const x0 = (i % numXTiles) * tileXSize;
+    const y0 = Math.floor(i / numXTiles) * tileYSize;
+    for (let y = y0; y < Math.min(y0 + tileYSize, height); y++) {
+      data.fill(0, (y * width + x0) * 4, (y * width + Math.min(x0 + tileXSize, width)) * 4);
+    }
+  });
+  return { data, damage };
+}
+
+/** Decompress one level 0 tile and write its pixels into the output. */
+async function decodeTile(
+  header: EXRHeader,
+  tileX: number,
+  tileY: number,
+  packedData: Uint8Array,
+  out: ScanlineOutput,
+): Promise<void> {
+  const tileXSize = header.tileDesc?.xSize ?? 0;
+  const tileYSize = header.tileDesc?.ySize ?? 0;
+  const left = tileX * tileXSize;
+  const top = tileY * tileYSize;
+  const tileWidth = Math.min(tileXSize, out.width - left);
+  const tileHeight = Math.min(tileYSize, out.height - top);
+
+  // Tiles never use channel subsampling; tile lines are relative to the tile.
+  const ctx = makeBlockContext(header.channels, 0, tileWidth, 0, tileHeight, true);
+  const unpacked = await decompressBlock(packedData, header.compression, ctx);
+  const view = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
+
+  const half = getHalfToFloatTable();
+
+  let pos = 0;
+  for (let line = 0; line < tileHeight; line++) {
+    const rowBase = (top + line) * out.width + left;
+    for (const ch of ctx.channels) {
+      for (const { buf, stride, offset } of out.targets.get(ch.name) ?? []) {
+        for (let x = 0; x < tileWidth; x++) {
+          const at = pos + x * ch.size;
+          buf[(rowBase + x) * stride + offset] =
+            ch.size === 2 ? (half[view.getUint16(at, true)] ?? 0) : view.getFloat32(at, true);
+        }
+      }
+      pos += tileWidth * ch.size;
+    }
+  }
 }
 
 /**
@@ -1945,53 +1706,52 @@ async function decodeMultiPartScanlineImage(
   targetPartIndex: number,
   channelMapping?: Map<string, string>,
   partOffsets?: bigint[],
-): Promise<Float32Array> {
+): Promise<DecodedPixels> {
   const outputMapping = resolveOutputMapping(header, channelMapping);
   const out = createScanlineOutput(header, outputMapping);
 
-  const linesPerBlock = getLinesPerBlock(header.compression);
-  const numBlocks = Math.ceil(out.height / linesPerBlock);
+  const log = new BlockLog(countScanlineBlocks(header));
   const startPosition = reader.position;
 
   const useOffsets =
     partOffsets !== undefined &&
-    partOffsets.length === numBlocks &&
+    partOffsets.length === log.total &&
     isOffsetTableUsable(partOffsets, 0, reader.byteLength) &&
     partOffsets.every((o) => {
       reader.position = Number(o);
       return reader.readInt32() === targetPartIndex;
     });
 
-  if (useOffsets && partOffsets) {
-    for (const offset of partOffsets) {
-      reader.position = Number(offset) + 4; // skip part number
-      const y = reader.readInt32();
-      const packedSize = reader.readInt32();
-      await decodeScanlineChunk(header, y, reader.readBytes(packedSize), out);
-    }
-    return finishScanlineOutput(out);
-  }
-
-  reader.position = startPosition;
-  const MAX_CHUNKS = numBlocks * 1024 * 2; // generous upper bound for interleaved parts
+  if (!useOffsets) reader.position = startPosition;
+  const MAX_CHUNKS = log.total * 1024 * 2; // generous upper bound for interleaved parts
   let totalChunksRead = 0;
-  let decoded = 0;
-  while (decoded < numBlocks) {
+  let read = 0;
+  while (read < log.total) {
     if (++totalChunksRead > MAX_CHUNKS) {
       throw new DecoderError('EXR', 'Too many chunks read while seeking target part, file may be corrupt');
     }
-    const partNumber = reader.readInt32();
-    const y = reader.readInt32();
-    const packedSize = reader.readInt32();
-    if (partNumber !== targetPartIndex) {
-      reader.skip(packedSize);
-      continue;
+    if (useOffsets) reader.position = Number(partOffsets[read] ?? 0n);
+    let y: number;
+    let packedData: Uint8Array;
+    try {
+      const partNumber = reader.readInt32();
+      y = reader.readInt32();
+      const packedSize = reader.readInt32();
+      if (partNumber !== targetPartIndex) {
+        reader.skip(packedSize);
+        continue;
+      }
+      read++;
+      packedData = reader.readBytes(packedSize);
+    } catch (error) {
+      log.fail(error);
+      if (useOffsets) continue;
+      break; // without offsets there is no way to find the next chunk
     }
-    await decodeScanlineChunk(header, y, reader.readBytes(packedSize), out);
-    decoded++;
+    await decodeScanlineBlock(header, log, y, () => decodeScanlineChunk(header, y, packedData, out));
   }
 
-  return finishScanlineOutput(out);
+  return finishScanlineBlocks(header, out, log);
 }
 
 /**
@@ -2004,6 +1764,8 @@ const SUPPORTED_COMPRESSION = [
   EXRCompression.ZIP,
   EXRCompression.PIZ,
   EXRCompression.PXR24,
+  EXRCompression.B44,
+  EXRCompression.B44A,
   EXRCompression.DWAA,
   EXRCompression.DWAB,
 ];
@@ -2023,7 +1785,7 @@ function validateCompression(compression: EXRCompression, partLabel?: string): v
     const prefix = partLabel ? `Part '${partLabel}': ` : '';
     throw new DecoderError(
       'EXR',
-      `${prefix}Unsupported EXR compression type: ${compressionName}. Supported types: NONE, RLE, ZIP, ZIPS, PIZ, PXR24, DWAA, DWAB`,
+      `${prefix}Unsupported EXR compression type: ${compressionName}. Supported types: NONE, RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, DWAB`,
     );
   }
 }
@@ -2400,7 +2162,7 @@ async function decodeSinglePart(
     validateCompression(header.compression);
 
     const channelMapping = resolveChannelMapping(header, options);
-    const rawData = await decodeTiledImage(reader, header, channelMapping);
+    const { data: rawData, damage } = await decodeTiledImage(reader, header, channelMapping);
 
     const uncropped = applyUncrop(rawData, header.dataWindow, header.displayWindow);
 
@@ -2414,6 +2176,7 @@ async function decodeSinglePart(
       header,
       layers,
       decodedLayer: options?.layer,
+      damage,
     };
   }
 
@@ -2434,7 +2197,7 @@ async function decodeSinglePart(
       };
     }
   }
-  const rawData = await decodeScanlineImage(reader, header, channelMapping);
+  const { data: rawData, damage } = await decodeScanlineImage(reader, header, channelMapping);
 
   // Apply uncrop: expand data window to display window if they differ
   const uncropped = applyUncrop(rawData, header.dataWindow, header.displayWindow);
@@ -2449,6 +2212,7 @@ async function decodeSinglePart(
     header,
     layers,
     decodedLayer: options?.layer,
+    damage,
   };
 }
 
@@ -2572,8 +2336,10 @@ async function decodeMultiPart(
   // In multi-part EXR, each chunk starts with: partNumber (int32) + y (int32) + packedSize (int32) + data
   // The offset table entries point to the start of each chunk (at the partNumber field).
   const selectedOffsets = partOffsetTables[partIndex] ?? [];
-  if (selectedOffsets.length > 0) {
-    reader.position = Number(selectedOffsets[0] ?? 0n);
+  // An unfinished file has zeros there: then stay at the first chunk, right after the tables.
+  const firstOffset = Number(selectedOffsets[0] ?? 0n);
+  if (firstOffset >= reader.position && firstOffset < reader.byteLength) {
+    reader.position = firstOffset;
   }
 
   // Decode data for the selected part
@@ -2581,21 +2347,22 @@ async function decodeMultiPart(
   const isDeepScanlinePart = selectedHeader.type === 'deepscanline';
 
   let rawData: Float32Array;
+  let damage: EXRDamage | undefined;
   if (isDeepScanlinePart) {
     validateDeepCompression(selectedHeader.compression, partLabel);
     // For deep scanline in multi-part, we need to use the offset table to find the data
     // and handle the part number prefix. For now, use the positioned reader.
     rawData = await decodeDeepScanlineImage(reader, selectedHeader);
   } else if (isTiledPart) {
-    rawData = await decodeMultiPartTiledImage(reader, selectedHeader, partIndex, channelMapping);
+    ({ data: rawData, damage } = await decodeTiledImage(reader, selectedHeader, channelMapping, partIndex));
   } else {
-    rawData = await decodeMultiPartScanlineImage(
+    ({ data: rawData, damage } = await decodeMultiPartScanlineImage(
       reader,
       selectedHeader,
       partIndex,
       channelMapping,
       partOffsetTables[partIndex],
-    );
+    ));
   }
 
   // Apply uncrop: expand data window to display window if they differ
@@ -2613,6 +2380,7 @@ async function decodeMultiPart(
     decodedLayer: options?.layer,
     parts: partsInfo,
     decodedPartIndex: partIndex,
+    damage,
   };
 }
 
@@ -2702,6 +2470,8 @@ export function exrToIPImage(result: EXRDecodeResult, sourcePath?: string): IPIm
       // Multi-part info
       exrParts: result.parts,
       exrDecodedPartIndex: result.decodedPartIndex,
+      // Set when part of a damaged file is missing
+      exrDamage: result.damage,
     },
   };
 
