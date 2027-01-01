@@ -95,8 +95,7 @@ OpenRV supports a wide range of image formats commonly used in VFX and animation
 **OpenEXR - Missing Features**:
 - PIZ compression (wavelet-based, most common in production EXR files)
 - PXR24 compression (lossy 24-bit float)
-- B44 / B44A compression (lossy, fixed-rate, used for real-time playback)
-- DWAA / DWAB compression (lossy, DCT-based, common in modern pipelines)
+- HTJ2K compression (OpenEXR 3.4)
 - Tiled image layout
 - Multi-part EXR files
 - Deep image data
@@ -166,8 +165,8 @@ OpenRV supports a wide range of image formats commonly used in VFX and animation
 - [x] ZIP / ZIPS compression - **IMPLEMENTED**
 - [ ] PIZ compression (wavelet) - **NOT IMPLEMENTED**
 - [ ] PXR24 compression (lossy 24-bit) - **NOT IMPLEMENTED**
-- [ ] B44 / B44A compression (lossy fixed-rate) - **NOT IMPLEMENTED**
-- [ ] DWAA / DWAB compression (lossy DCT) - **NOT IMPLEMENTED**
+- [x] B44 / B44A compression (lossy fixed-rate) - **IMPLEMENTED**
+- [x] DWAA / DWAB compression (lossy DCT) - **IMPLEMENTED**
 - [x] Multi-channel / multi-layer AOV extraction - **IMPLEMENTED**
 - [x] Layer selection and channel remapping - **IMPLEMENTED**
 - [x] Data window / display window handling - **IMPLEMENTED**

@@ -1433,6 +1433,29 @@ describe('handleSourceLoaded', () => {
     expect(session.setDisplayName).not.toHaveBeenCalled();
     expect(session.metadata.displayName).toBe('');
   });
+
+  it('SLH-DMG-001: warns when part of an EXR is missing, and only then', () => {
+    const load = (exrDamage?: { missingBlocks: number; totalBlocks: number }): void => {
+      const fileSourceNode = { getIPImage: () => ({ metadata: { attributes: { exrDamage } } }) };
+      const context = createMockContext({ currentSource: { name: 'shot.0101.exr', fileSourceNode } });
+      handleSourceLoaded(
+        context,
+        updateInfoPanel,
+        updateStackCtrl,
+        updateEXR,
+        updateHistogram,
+        updateWaveform,
+        updateVectorscope,
+      );
+    };
+    const toast = (): string | null | undefined =>
+      document.querySelector('[data-testid="toast-container"]')?.textContent;
+
+    load();
+    expect(toast() ?? '').toBe('');
+    load({ missingBlocks: 5, totalBlocks: 20 });
+    expect(toast()).toContain('"shot.0101.exr" is damaged or unfinished: 25% of the image is missing');
+  });
 });
 
 describe('updateStackControlSources', () => {

@@ -686,9 +686,10 @@ describe('EXRDecoder', () => {
       expect(info!.compression).toBe('PXR24');
     });
 
-    it('EXR-U092: should reject B44 compression', async () => {
-      const buffer = createTestEXR({ compression: EXRCompression.B44 });
-      await expect(decodeEXR(buffer)).rejects.toThrow(/Unsupported EXR compression.*B44/);
+    it('EXR-U092: should reject compression types it does not know', async () => {
+      const HTJ2K256 = 10 as EXRCompression;
+      const buffer = createTestEXR({ compression: HTJ2K256 });
+      await expect(decodeEXR(buffer)).rejects.toThrow(/Unsupported EXR compression.*unknown\(10\)/);
     });
 
     it('EXR-U093: should accept DWAA as supported compression type', () => {
@@ -809,13 +810,6 @@ describe('EXRDecoder', () => {
       expect(channelNames).toContain('R');
       expect(channelNames).toContain('G');
       expect(channelNames).toContain('B');
-    });
-  });
-
-  describe('corner cases - B44A compression', () => {
-    it('EXR-U131: should reject B44A compression', async () => {
-      const buffer = createTestEXR({ compression: EXRCompression.B44A });
-      await expect(decodeEXR(buffer)).rejects.toThrow(/Unsupported EXR compression.*B44A/);
     });
   });
 

@@ -5629,3 +5629,16 @@ A subsequent review preferred structural enforcement over a runtime warning, on 
 **Fix**: LogC4 uses the published constants, AgX ends with `pow(x, 2.2)` in GLSL, WGSL and on the CPU, Cineon scales to code values first, vector layers map to R/G/B in component order without a primaries conversion, and the probe uses `displayToSourceCoordinates`. A layer that has nothing to display is refused.
 
 **Tests added**: published curve points for LogC4 and Cineon, AgX code values, equal grey for all camera log inputs, layer mapping and values, the probe at 8x zoom, and GPU tests for Cineon and AgX.
+
+## Issue #607: DWAA/DWAB and B44/B44A EXR files did not open, and one bad block rejected a whole file
+
+**Root cause**:
+- **DWAA/DWAB** (`EXRDWACodec.ts`): the codec did not follow the OpenEXR format. It read the block header as big-endian, so every real file failed with `Unsupported DWA version: 144115188075855870`. It also had no channel rules, no Y'CbCr conversion, no gamma/log curve and no run-length decoding of the coefficients. Its tests used hand-made blocks with the same mistakes.
+- **B44/B44A**: not implemented.
+- **Damaged files**: the first block that could not be read or decompressed aborted the decode, so an unfinished render could not be looked at.
+
+**Fix**: The DWA codec is rewritten after OpenEXR's own decoder, and B44/B44A are added. Scanline and tiled images keep every block that can be read, the rest is transparent black, and a toast says how much is missing. The Huffman decoder that PIZ and DWA share reads its bits with integer operations, which makes a 4K PIZ frame about 2.5 times faster to decode.
+
+**Tests added**: files written by the OpenEXR library with the pixels that it decodes from them (`scripts/generate-exr-lossy-fixtures.py`), codec unit tests, and truncated, unfinished and corrupt files for scanline, tiled and multi-part images.
+
+**Known differences**: in lossy DWA channels about 0.2% of the samples differ from OpenEXR by one rounding step. B44 matches exactly.

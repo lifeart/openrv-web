@@ -10,6 +10,8 @@
  * (1.0 = SDR reference white) in the primaries named by `chromaticities`.
  */
 
+import { floatToHalfBits } from '../formats/EXRHalf';
+
 /** Pixel type codes from the OpenEXR spec. */
 const PIXEL_TYPE_HALF = 1;
 const PIXEL_TYPE_FLOAT = 2;
@@ -49,43 +51,9 @@ export interface EXRWriteOptions {
   chromaticities?: EXRChromaticities;
 }
 
-// Shared scratch for float -> half bit conversion.
+// Shared scratch for writing float bits.
 const f32 = new Float32Array(1);
 const u32 = new Uint32Array(f32.buffer);
-
-/**
- * Convert a float to IEEE 754 half bits, rounding to nearest even.
- * Overflow becomes +/-Infinity; NaN stays NaN.
- */
-export function floatToHalfBits(value: number): number {
-  f32[0] = value;
-  const x = u32[0] ?? 0;
-  const sign = (x >>> 16) & 0x8000;
-  const exp = (x >>> 23) & 0xff;
-  const mant = x & 0x7fffff;
-
-  if (exp === 0xff) {
-    // Inf or NaN (keep a quiet-NaN bit so NaN does not become Inf)
-    return sign | 0x7c00 | (mant ? 0x200 : 0);
-  }
-  const e = exp - 127 + 15;
-  if (e >= 0x1f) return sign | 0x7c00; // overflow
-  if (e <= 0) {
-    // Subnormal half (or zero)
-    if (e < -10) return sign;
-    const m = mant | 0x800000;
-    const shift = 14 - e;
-    let half = m >>> shift;
-    const rem = m & ((1 << shift) - 1);
-    const halfway = 1 << (shift - 1);
-    if (rem > halfway || (rem === halfway && (half & 1) !== 0)) half++;
-    return sign | half;
-  }
-  let half = (e << 10) | (mant >>> 13);
-  const rem = mant & 0x1fff;
-  if (rem > 0x1000 || (rem === 0x1000 && (half & 1) !== 0)) half++; // may carry into exponent: still correct
-  return sign | half;
-}
 
 class ByteWriter {
   private bytes: number[] = [];

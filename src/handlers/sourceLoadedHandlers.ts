@@ -4,10 +4,11 @@
  */
 
 import type { SessionBridgeContext } from '../AppSessionBridge';
-import type { EXRBox2i, EXRChannelRemapping } from '../formats/EXRDecoder';
+import type { EXRBox2i, EXRChannelRemapping, EXRDamage } from '../formats/EXRDecoder';
 import { setScopesHDRAutoFit, setScopesHDRMode } from '../scopes/WebGLScopes';
 import { queryHDRHeadroom } from '../color/DisplayCapabilities';
 import { getCorePreferencesManager } from '../core/PreferencesManager';
+import { showToast } from '../ui/components/shared/Toast';
 
 import { Logger } from '../utils/Logger';
 
@@ -288,7 +289,11 @@ export function handleSourceLoaded(
   const exrOverlay = context.getViewer().getEXRWindowOverlay();
   const fileSource = source?.fileSourceNode;
   const ipImageSource = fileSource as
-    | { getIPImage?: () => { metadata?: { attributes?: { dataWindow?: EXRBox2i; displayWindow?: EXRBox2i } } } | null }
+    | {
+        getIPImage?: () => {
+          metadata?: { attributes?: { dataWindow?: EXRBox2i; displayWindow?: EXRBox2i; exrDamage?: EXRDamage } };
+        } | null;
+      }
     | undefined;
   const ipImage = typeof ipImageSource?.getIPImage === 'function' ? ipImageSource.getIPImage() : null;
   const attrs = ipImage?.metadata?.attributes;
@@ -296,6 +301,15 @@ export function handleSourceLoaded(
     exrOverlay.setWindows(attrs.dataWindow, attrs.displayWindow);
   } else {
     exrOverlay.clearWindows();
+  }
+
+  if (attrs?.exrDamage) {
+    const { missingBlocks, totalBlocks } = attrs.exrDamage;
+    const percent = Math.min(99, Math.max(1, Math.round((missingBlocks / totalBlocks) * 100)));
+    showToast(`"${source?.name}" is damaged or unfinished: ${percent}% of the image is missing and shown empty.`, {
+      type: 'warning',
+      duration: 8000,
+    });
   }
 
   // Auto-play sequences when the preference is enabled.
