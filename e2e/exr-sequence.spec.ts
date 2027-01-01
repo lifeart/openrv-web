@@ -10,6 +10,12 @@ import { captureViewerScreenshot, loadSequenceFiles, waitForMediaLoaded, waitFor
 
 type RGB = [number, number, number];
 
+// EXR frames go through the WebGL shader pipeline on every frame. Chrome's software
+// renderer is far too slow for that on CI, so use the GPU, as the chromium project does.
+if (process.env.CI) {
+  test.use({ launchOptions: { args: ['--use-gl=angle', '--use-angle=metal', '--enable-gpu-rasterization'] } });
+}
+
 /** Solid-color frames stored like Netflix's "Sparks" EXRs: uncompressed half-float RGB. */
 async function loadEXRSequence(page: Page, colors: RGB[]): Promise<void> {
   const size = 64;
@@ -49,16 +55,16 @@ async function centerColor(page: Page): Promise<RGB> {
 /** Play until `count` distinct pictures have been seen; the playhead moving is not enough. */
 async function expectPictureChangesWhilePlaying(page: Page, count: number): Promise<void> {
   const seen = new Set<string>();
+  const samples: string[] = [];
   await page.evaluate(() => window.openrv?.playback.play());
-  await expect
-    .poll(
-      async () => {
-        seen.add((await centerColor(page)).map((v) => Math.round(v / 32)).join());
-        return seen.size;
-      },
-      { timeout: 15000, intervals: [50] },
-    )
-    .toBeGreaterThanOrEqual(count);
+  const start = Date.now();
+  while (seen.size < count && Date.now() - start < 15000) {
+    const color = await centerColor(page);
+    const frame = await page.evaluate(() => window.openrv?.playback.getCurrentFrame());
+    seen.add(color.map((v) => Math.round(v / 32)).join());
+    samples.push(`${Date.now() - start} ms: frame ${frame}, color ${color.join()}`);
+  }
+  expect(seen.size, `pictures seen:\n${samples.join('\n')}`).toBeGreaterThanOrEqual(count);
   expect(await page.evaluate(() => window.openrv?.playback.isPlaying())).toBe(true);
 }
 

@@ -1134,6 +1134,13 @@ export class Viewer implements ViewerAccessor {
       }),
     );
 
+    this.subs.add(
+      this.session.on('playbackChanged', (playing) => {
+        // Playback may have skipped drawing the frame it stopped on
+        if (!playing && this.session.currentSource?.sequenceInfo?.isHDR) this.scheduleRender();
+      }),
+    );
+
     // Paint events
     this.subs.add(
       this.paintEngine.on('annotationsChanged', () => {
@@ -1940,6 +1947,13 @@ export class Viewer implements ViewerAccessor {
       // EXR/HDR sequence: draw the float data behind the frame picked above.
       // Its bitmap is a clamped 8-bit preview that loses shadows and highlights;
       // it stays the fallback when WebGL is not available.
+      // While the worker is still drawing, keep the picture on screen: every frame
+      // sent to it is a full copy, and a backlog would grow without bound.
+      if (this.session.isPlaying && this.glRendererManager.renderWorkerProxy?.isRenderInFlight()) {
+        this.updateCanvasPosition();
+        this.updateWipeLine();
+        return;
+      }
       const ipImage = element ? getHDRImageForBitmap(element as ImageBitmap) : null;
       const cascadedIpImage = ipImage ? this.applyLUTMetadataCascade(ipImage) : null;
       if (cascadedIpImage && this.renderHDRWithWebGL(cascadedIpImage, displayWidth, displayHeight)) {

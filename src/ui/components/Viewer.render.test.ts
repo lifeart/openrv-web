@@ -1478,6 +1478,23 @@ describe('Viewer', () => {
       expect(drawWithTransform.mock.calls.map(([, element]) => element)).toContain(frame.image);
     });
 
+    it('VWR-EXR-006: playback waits for the render worker instead of queueing frames', async () => {
+      const tv = testable(viewer);
+      showSequence(tv, [await loadEXRFrame(0, 1)]);
+      const manager = (viewer as any).glRendererManager;
+      let busy = true;
+      vi.spyOn(manager, 'renderWorkerProxy', 'get').mockReturnValue({ isRenderInFlight: () => busy });
+      const renderHDR = vi.spyOn(manager, 'renderHDRWithWebGL').mockReturnValue(true);
+
+      (tv.session as any).isPlaying = true;
+      viewer.render();
+      expect(renderHDR).not.toHaveBeenCalled();
+
+      busy = false;
+      viewer.render();
+      expect(renderHDR).toHaveBeenCalledTimes(1);
+    });
+
     it('VWR-EXR-004: a missing frame shown as black is not drawn from float data', async () => {
       const tv = testable(viewer);
       const loaded = await loadEXRFrame(1, 2);
