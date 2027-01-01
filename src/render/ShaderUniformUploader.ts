@@ -245,6 +245,8 @@ export function applyUniforms(
       shader.setUniform('u_zebraTime', s.zebraTime);
       shader.setUniformInt('u_zebraHighEnabled', s.zebraHighEnabled ? 1 : 0);
       shader.setUniformInt('u_zebraLowEnabled', s.zebraLowEnabled ? 1 : 0);
+      shader.setUniformInt('u_invalidPixelsEnabled', s.invalidPixelsEnabled ? 1 : 0);
+      shader.setUniformInt('u_negativePixelsEnabled', s.negativePixelsEnabled ? 1 : 0);
     }
   }
 

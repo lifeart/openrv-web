@@ -5,6 +5,7 @@
  * Extracted from ShaderStateManager.applyRenderState() for maintainability.
  */
 
+import { isZebraActive } from '../core/types/effects';
 import type { RenderState } from './RenderState';
 import type { ShaderStateManager } from './ShaderStateManager';
 import { CHANNEL_MODE_CODES, GAMUT_CODES, GAMUT_MODE_CODES, DIRTY_BACKGROUND } from './ShaderConstants';
@@ -170,10 +171,10 @@ export function applyRenderState(manager: ShaderStateManager, renderState: Rende
     manager.setFalseColor(renderState.falseColor);
   }
 
-  // --- Zebra stripes (5 uniforms, time animates when enabled) ---
+  // --- Zebra stripes (7 uniforms, time animates when enabled) ---
   {
     const z = renderState.zebraStripes;
-    const newEnabled = z.enabled && (z.highEnabled || z.lowEnabled);
+    const newEnabled = isZebraActive(z);
     if (newEnabled || newEnabled !== s.zebraEnabled) {
       manager.setZebraStripes(z);
     }

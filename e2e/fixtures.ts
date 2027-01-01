@@ -202,6 +202,8 @@ export interface ZebraStripesState {
   lowEnabled: boolean;
   highThreshold: number;
   lowThreshold: number;
+  invalidEnabled: boolean;
+  negativeEnabled: boolean;
 }
 
 export interface ColorWheelsState {
@@ -624,6 +626,8 @@ export async function getZebraStripesState(page: Page): Promise<ZebraStripesStat
         lowEnabled: false,
         highThreshold: 95,
         lowThreshold: 5,
+        invalidEnabled: false,
+        negativeEnabled: false,
       }
     );
   });

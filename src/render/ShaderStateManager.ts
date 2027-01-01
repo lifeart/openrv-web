@@ -35,7 +35,7 @@ import type {
   GamutMappingState,
   GamutIdentifier,
 } from '../core/types/effects';
-import { DEFAULT_TONE_MAPPING_STATE, DEFAULT_GAMUT_MAPPING_STATE } from '../core/types/effects';
+import { DEFAULT_TONE_MAPPING_STATE, DEFAULT_GAMUT_MAPPING_STATE, isZebraActive } from '../core/types/effects';
 import type { BackgroundPatternState } from '../core/types/background';
 import { PATTERN_COLORS } from '../core/types/background';
 import type { CDLValues } from '../color/CDL';
@@ -569,11 +569,13 @@ export class ShaderStateManager implements ManagerBase, StateAccessor {
   }
 
   setZebraStripes(zState: ZebraState): void {
-    this.state.zebraEnabled = zState.enabled && (zState.highEnabled || zState.lowEnabled);
+    this.state.zebraEnabled = isZebraActive(zState);
     this.state.zebraHighThreshold = zState.highThreshold / 100;
     this.state.zebraLowThreshold = zState.lowThreshold / 100;
     this.state.zebraHighEnabled = zState.highEnabled;
     this.state.zebraLowEnabled = zState.lowEnabled;
+    this.state.invalidPixelsEnabled = zState.invalidEnabled;
+    this.state.negativePixelsEnabled = zState.negativeEnabled;
     this.state.zebraTime = (Date.now() / 50) % 1000;
     this.dirtyFlags.add(DIRTY_ZEBRA);
   }

@@ -665,6 +665,13 @@ Animated diagonal stripe patterns that highlight exposure extremes:
 
 Stripes are animated via `u_zebraTime` and have a 50% opacity blend with the underlying image. The stripe period is 12 pixels.
 
+The same stage marks invalid source values (float images only):
+
+- **NaN and infinity** (`u_invalidPixelsEnabled`): solid magenta for NaN, solid yellow for plus or minus infinity.
+- **Negative values** (`u_negativePixelsEnabled`): solid cyan.
+
+`sourcePixelDefect()` reads the source texels with `texelFetch`, so earlier stages cannot hide a bad value. It classifies them by their bits, because GLSL compilers may drop `isnan()` and `isinf()`. When the image is minified it checks up to 8x8 texels per fragment, so a single bad texel stays visible. The marks are skipped for scope readback, perspective correction and the spherical view.
+
 ### Stage 12c: Dither and Quantize
 
 A visualization tool for simulating lower bit-depth output:

@@ -88,6 +88,10 @@ export function setupIdentityPipeline(gl: WebGL2RenderingContext, program: WebGL
 
   // Zebra: disabled
   gl.uniform1i(gl.getUniformLocation(program, 'u_zebraEnabled'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'u_zebraHighEnabled'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'u_zebraLowEnabled'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'u_invalidPixelsEnabled'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'u_negativePixelsEnabled'), 0);
 
   // Channel mode: RGB (0)
   gl.uniform1i(gl.getUniformLocation(program, 'u_channelMode'), 0);
