@@ -1255,6 +1255,19 @@ describe('RenderWorkerProxy', () => {
       expect(renderMsg?.chromaticities).toEqual(ap1);
     });
 
+    it('RWP-SURF-003: reports a render in flight until the worker answers', () => {
+      mockWorker.simulateMessage({ type: 'ready' });
+      const image = new IPImage({ width: 1, height: 1, channels: 4, dataType: 'float32' });
+      expect(proxy.isRenderInFlight()).toBe(false);
+
+      void proxy.renderHDRAsync(image);
+      expect(proxy.isRenderInFlight()).toBe(true);
+
+      const sent = mockWorker.messageHistory.find((m) => m.type === 'renderHDR') as { id: number };
+      mockWorker.simulateMessage({ type: 'renderDone', id: sent.id });
+      expect(proxy.isRenderInFlight()).toBe(false);
+    });
+
     it('RWP-SURF-002: renderer-only setters are forwarded in syncState', () => {
       mockWorker.simulateMessage({ type: 'ready' });
       proxy.setColorPrimaries('bt2020', 'display-p3');

@@ -240,9 +240,6 @@ export class RenderWorkerProxy implements RendererBackend, WorkerProxyRendererSu
   private pendingBitmap: Promise<ImageBitmap> | null = null;
   private pendingBitmapSource: unknown = null;
 
-  // Track in-flight render to avoid overlapping
-  private renderInFlight = false;
-
   constructor(options?: RenderWorkerProxyOptions) {
     this.workerFactory = options?.workerFactory;
   }
@@ -620,7 +617,7 @@ export class RenderWorkerProxy implements RendererBackend, WorkerProxyRendererSu
 
   /** Whether a render is currently in flight. */
   isRenderInFlight(): boolean {
-    return this.renderInFlight;
+    return this.pendingRenders.size > 0;
   }
 
   // ==========================================================================
@@ -1226,7 +1223,6 @@ export class RenderWorkerProxy implements RendererBackend, WorkerProxyRendererSu
         const pending = this.pendingRenders.get(msg.id);
         if (pending) {
           this.pendingRenders.delete(msg.id);
-          this.renderInFlight = this.pendingRenders.size > 0;
           pending.resolve();
         }
         break;
@@ -1236,7 +1232,6 @@ export class RenderWorkerProxy implements RendererBackend, WorkerProxyRendererSu
         const pending = this.pendingRenders.get(msg.id);
         if (pending) {
           this.pendingRenders.delete(msg.id);
-          this.renderInFlight = this.pendingRenders.size > 0;
           pending.reject(new Error(msg.error));
         }
         break;
@@ -1309,6 +1304,5 @@ export class RenderWorkerProxy implements RendererBackend, WorkerProxyRendererSu
     this.pendingPixelReads.clear();
 
     this.scopeRequest = null;
-    this.renderInFlight = false;
   };
 }

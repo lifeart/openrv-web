@@ -81,10 +81,12 @@ export class RenderLoopService {
     this.session.update();
     PerfTrace.end('session.update');
 
-    // Only render on frame changes during video playback.
-    // Static images and drawing are handled by event-driven updates.
-    const source = this.session.currentSource;
-    if (source?.type === 'video' && this.session.isPlaying) {
+    // Only render on frame changes during video and image sequence playback.
+    // Viewer.scheduleRender() does nothing while playing, so this is the only
+    // redraw a playing source gets. Static images and drawing are handled by
+    // event-driven updates.
+    const sourceType = this.session.currentSource?.type;
+    if ((sourceType === 'video' || sourceType === 'sequence') && this.session.isPlaying) {
       if (this.session.currentFrame !== frameBefore) {
         // Use renderDirect() to avoid double-rAF delay:
         // tick() already runs inside rAF, so scheduling another rAF via refresh()

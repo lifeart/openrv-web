@@ -7,6 +7,7 @@ const SMOKE_SPECS = [
   'media-loading.spec.ts',
   'playback-controls.spec.ts',
   'exr-loading.spec.ts',
+  'exr-sequence.spec.ts',
   'color-controls.spec.ts',
   'ab-compare.spec.ts',
   'export-workflow.spec.ts',

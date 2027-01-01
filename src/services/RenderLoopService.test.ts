@@ -78,6 +78,19 @@ describe('RenderLoopService', () => {
     expect(deps.viewer.renderDirect).toHaveBeenCalledTimes(1);
   });
 
+  it('RL-003b: tick() calls viewer.renderDirect() when playing an image sequence and frame changed', () => {
+    deps.session.isPlaying = true;
+    deps.session.currentSource = { type: 'sequence' };
+    deps.session.currentFrame = 0;
+    deps.session.update.mockImplementation(() => {
+      deps.session.currentFrame = 1;
+    });
+
+    service.start();
+
+    expect(deps.viewer.renderDirect).toHaveBeenCalledTimes(1);
+  });
+
   it('RL-004: tick() does not call renderDirect when frame has not changed', () => {
     deps.session.isPlaying = true;
     deps.session.currentSource = { type: 'video' };
