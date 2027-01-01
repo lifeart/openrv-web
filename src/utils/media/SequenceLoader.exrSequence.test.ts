@@ -13,11 +13,14 @@ import {
   disposeSequence,
   getFrameHDRImage,
   getHDRImageForBitmap,
+  getSequencePlaybackDownscale,
   loadFrameImage,
+  needsSharperFrame,
   preloadFrames,
   releaseDistantFrames,
   releaseFrame,
   SEQUENCE_CACHE_BUDGET_BYTES,
+  setSequencePlaybackDownscale,
   type SequenceFrame,
 } from './SequenceLoader';
 
@@ -45,13 +48,16 @@ function makeFrames(count: number, ext = 'exr'): SequenceFrame[] {
   }));
 }
 
-/** Mark a frame loaded as a 4096x2160 float frame without allocating it. */
-function fakeLoad(frame: SequenceFrame): void {
-  frame.image = { width: 4096, height: 2160, close: vi.fn() } as unknown as ImageBitmap;
+/** Mark a frame loaded as a 4096x2160 float frame, or 1/downscale of it, without allocating it. */
+function fakeLoad(frame: SequenceFrame, downscale = 1): void {
+  const width = 4096 / downscale;
+  const height = 2160 / downscale;
+  frame.image = { width, height, close: vi.fn() } as unknown as ImageBitmap;
+  frame.downscale = downscale > 1 ? downscale : undefined;
   frame.decodedData = {
-    data: { byteLength: 4096 * 2160 * 16 } as unknown as Float32Array,
-    width: 4096,
-    height: 2160,
+    data: { byteLength: width * height * 16 } as unknown as Float32Array,
+    width,
+    height,
     channels: 4,
     colorSpace: 'linear',
     formatName: 'exr',
@@ -144,7 +150,7 @@ describe('EXR sequences', () => {
   describe('memory budget', () => {
     it('SLD-EXR-010: 4K float frames stay within the budget whatever window is asked for', () => {
       const frames = makeFrames(60);
-      frames.forEach(fakeLoad);
+      frames.forEach((f) => fakeLoad(f));
 
       releaseDistantFrames(frames, 30, 20);
 
@@ -178,6 +184,122 @@ describe('EXR sequences', () => {
       releaseDistantFrames(frames, 30, 20);
 
       expect(loadedIndices(frames)).toHaveLength(41);
+    });
+  });
+
+  describe('playback downscaling', () => {
+    const show4K = (frames: SequenceFrame[], width: number) =>
+      setSequencePlaybackDownscale(frames, { width: 4096, height: 2160 }, { width, height: (width * 2160) / 4096 });
+
+    it.each([
+      [4096, 1],
+      [2049, 1],
+      [2048, 2],
+      [1316, 2],
+      [1000, 4],
+      [100, 8],
+    ])('SLD-EXR-030: a 4096-wide frame shown %i wide plays at 1/%i', (shown, expected) => {
+      const frames = makeFrames(1);
+      show4K(frames, shown);
+      expect(getSequencePlaybackDownscale(frames)).toBe(expected);
+    });
+
+    it('SLD-EXR-031: loads a reduced frame, then replaces it by the full-size one', async () => {
+      const frame: SequenceFrame = { index: 0, frameNumber: 0, file: exrFile(0, [4, 2, 1]) };
+
+      const reduced = await loadFrameImage(frame, undefined, 2);
+      expect([reduced.width, frame.downscale]).toEqual([1, 2]);
+      expect([...(getHDRImageForBitmap(reduced)!.getTypedArray() as Float32Array)]).toEqual([4, 2, 1, 1]);
+      expect(needsSharperFrame(reduced, 2)).toBe(false);
+      expect(needsSharperFrame(reduced, 1)).toBe(true);
+
+      const full = await loadFrameImage(frame);
+      expect([full.width, frame.downscale]).toEqual([2, undefined]);
+      expect(getHDRImageForBitmap(full)!.width).toBe(2);
+      expect(reduced.close).toHaveBeenCalled();
+
+      // A full-size frame serves playback too.
+      expect(await loadFrameImage(frame, undefined, 2)).toBe(full);
+    });
+
+    it('SLD-EXR-032: a reduced load that finishes last does not replace the full-size frame', async () => {
+      const frame: SequenceFrame = { index: 0, frameNumber: 0, file: exrFile(0, [1, 1, 1]) };
+      const real = decoderRegistry.detectAndDecode.bind(decoderRegistry);
+      let releaseReduced = () => {};
+      vi.spyOn(decoderRegistry, 'detectAndDecode').mockImplementation(async (buffer, options) => {
+        if (options) await new Promise<void>((resolve) => (releaseReduced = resolve));
+        return real(buffer, options);
+      });
+
+      const reduced = loadFrameImage(frame, undefined, 2);
+      const full = await loadFrameImage(frame);
+      await vi.waitFor(() => expect(decoderRegistry.detectAndDecode).toHaveBeenCalledTimes(2));
+      releaseReduced();
+
+      expect(await reduced).toBe(full);
+      expect(frame.image).toBe(full);
+      expect(frame.image!.width).toBe(2);
+    });
+
+    it('SLD-EXR-033: reduces Radiance HDR frames, but not log DPX', async () => {
+      const spy = vi.spyOn(decoderRegistry, 'detectAndDecode');
+      const decoded = { width: 4, height: 2, data: new Float32Array(32).fill(2), channels: 4, metadata: {} };
+      const [hdr, dpx] = makeFrames(2, 'hdr') as [SequenceFrame, SequenceFrame];
+
+      spy.mockResolvedValueOnce({ ...decoded, colorSpace: 'linear', formatName: 'hdr' });
+      expect((await loadFrameImage(hdr, undefined, 2)).width).toBe(2);
+      expect(getFrameHDRImage(hdr)!.width).toBe(2);
+
+      spy.mockResolvedValueOnce({ ...decoded, colorSpace: 'log', formatName: 'DPX' });
+      expect((await loadFrameImage(dpx, undefined, 2)).width).toBe(4);
+      expect(dpx.downscale).toBeUndefined();
+    });
+
+    it('SLD-EXR-034: a clip that fits at playback size stays loaded, so it loops from memory', () => {
+      const frames = makeFrames(26);
+      show4K(frames, 1316);
+      frames.forEach((f) => fakeLoad(f, 2));
+
+      releaseDistantFrames(frames, 25, 20);
+
+      expect(loadedIndices(frames)).toHaveLength(26);
+    });
+
+    it('SLD-EXR-035: a longer clip keeps a window within the budget', () => {
+      const frames = makeFrames(200);
+      show4K(frames, 1316);
+      frames.forEach((f) => fakeLoad(f, 2));
+      fakeLoad(frames[100]!);
+
+      releaseDistantFrames(frames, 100, 20);
+
+      const loaded = frames.filter((f) => f.image);
+      const bytes = loaded.reduce((sum, f) => sum + f.decodedData!.data.byteLength * 1.25, 0);
+      expect(loaded.length).toBeGreaterThan(20);
+      expect(bytes).toBeLessThanOrEqual(SEQUENCE_CACHE_BUDGET_BYTES);
+    });
+
+    it('SLD-EXR-036: full-size frames left by a pause are released', () => {
+      const frames = makeFrames(26);
+      show4K(frames, 1316);
+      frames.forEach((f) => fakeLoad(f, 2));
+      fakeLoad(frames[4]!);
+      fakeLoad(frames[5]!);
+
+      releaseDistantFrames(frames, 5, 20);
+
+      expect(frames[4]!.image).toBeUndefined();
+      expect(frames[5]!.image).toBeDefined();
+      expect(loadedIndices(frames)).toHaveLength(25);
+    });
+
+    it('SLD-EXR-037: preloads at playback size', async () => {
+      const frames = [0, 1, 2].map((n, i) => ({ index: i, frameNumber: n, file: exrFile(n, [1, 1, 1]) }));
+      show4K(frames, 1316);
+
+      await preloadFrames(frames, 0, 5);
+
+      expect((frames as SequenceFrame[]).map((f) => f.downscale)).toEqual([2, 2, 2]);
     });
   });
 

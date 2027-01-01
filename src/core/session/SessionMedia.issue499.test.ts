@@ -12,6 +12,7 @@ vi.mock('../../utils/media/SequenceLoader', () => ({
   preloadFrames: vi.fn(),
   releaseDistantFrames: vi.fn(),
   disposeSequence: vi.fn(),
+  getSequencePlaybackDownscale: vi.fn(() => 1),
   buildFrameNumberMap: (frames: any[]) => {
     const map = new Map();
     for (const f of frames) map.set(f.frameNumber, f);

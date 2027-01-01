@@ -1179,8 +1179,8 @@ export class Session extends EventEmitter<SessionEvents> {
   }
 
   // Frame access — delegated to SessionMedia
-  async getSequenceFrameImage(frameIndex?: number): Promise<ImageBitmap | null> {
-    return this._media.getSequenceFrameImage(frameIndex);
+  async getSequenceFrameImage(frameIndex?: number, fullSize = false): Promise<ImageBitmap | null> {
+    return this._media.getSequenceFrameImage(frameIndex, fullSize);
   }
 
   getSequenceFrameSync(frameIndex?: number): ImageBitmap | null {

@@ -493,7 +493,7 @@ export async function renderFrameToCanvas(
 
     // For sequences, wait for the frame to load
     if (source.type === 'sequence') {
-      await session.getSequenceFrameImage(frame);
+      await session.getSequenceFrameImage(frame, true);
     }
 
     // For mediabunny video, fetch the decoded frame

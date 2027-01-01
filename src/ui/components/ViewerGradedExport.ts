@@ -62,8 +62,9 @@ function isSDRFrameSource(element: CanvasImageSource | null): element is SDRFram
 
 const noop = (): void => {};
 
-function getSequenceHDRImage(session: Session, frame: number): IPImage | null {
-  const bitmap = session.getSequenceFrameSync(frame);
+async function getSequenceHDRImage(session: Session, frame: number): Promise<IPImage | null> {
+  // The viewer may hold this frame at playback size; exports need every pixel.
+  const bitmap = await session.getSequenceFrameImage(frame, true);
   return bitmap ? getHDRImageForBitmap(bitmap) : null;
 }
 
@@ -102,7 +103,7 @@ export async function resolveExportFrameInput(
   const hdrImage = source.fileSourceNode?.isHDR()
     ? source.fileSourceNode.getIPImage()
     : source.type === 'sequence' && source.sequenceInfo?.isHDR
-      ? getSequenceHDRImage(ctx.session, frame)
+      ? await getSequenceHDRImage(ctx.session, frame)
       : (source.proceduralSourceNode?.getIPImage() ?? null);
   if (hdrImage) {
     if (ctx.isOCIOActive() && !ctx.hdrBypassesOCIO()) return null;

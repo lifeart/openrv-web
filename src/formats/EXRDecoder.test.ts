@@ -21,6 +21,7 @@ import {
   EXRRoundingMode,
 } from './EXRDecoder';
 import { encodeEXR } from '../export/EXRWriter';
+import { downsampleFloatImage } from './downsampleFloatImage';
 
 // EXR magic number
 const EXR_MAGIC = 0x01312f76;
@@ -472,6 +473,49 @@ describe('EXRDecoder', () => {
 
       // Verify the decoder handles the float format correctly
       expect(result.data).toBeInstanceOf(Float32Array);
+    });
+  });
+
+  describe('downscaled decoding', () => {
+    const noise = (width: number, height: number) =>
+      Float32Array.from({ length: width * height * 4 }, (_, i) => (i % 4 === 3 ? 1 : ((i * 7919) % 1000) / 50));
+
+    it.each([
+      ['half', 2, 8, 6],
+      ['half', 2, 7, 5],
+      ['half', 4, 10, 9],
+      ['half', 3, 8, 8],
+      ['float', 2, 7, 5],
+      ['float', 4, 16, 8],
+    ] as const)('EXR-DS-001: %s data at 1/%i of %ix%i equals decoding and averaging', async (type, factor, w, h) => {
+      const buffer = encodeEXR({ width: w, height: h, data: noise(w, h), pixelType: type });
+      const full = await decodeEXR(buffer);
+      const expected = downsampleFloatImage(full.data, w, h, 4, factor);
+
+      const reduced = await decodeEXR(buffer, { downscale: factor });
+
+      expect([reduced.width, reduced.height, reduced.downscale]).toEqual([expected.width, expected.height, factor]);
+      expect(reduced.data.length).toBe(expected.data.length);
+      reduced.data.forEach((v, i) => expect(v).toBeCloseTo(expected.data[i]!, 4));
+    });
+
+    it('EXR-DS-002: images without alpha stay opaque', async () => {
+      const buffer = encodeEXR({ width: 4, height: 4, data: noise(4, 4), includeAlpha: false });
+      const { data } = await decodeEXR(buffer, { downscale: 2 });
+      expect([data[3], data[7], data[11], data[15]]).toEqual([1, 1, 1, 1]);
+    });
+
+    it('EXR-DS-003: luminance-only images fill all three channels', async () => {
+      const buffer = createTestEXR({ width: 4, height: 4, channels: ['Y'] });
+      const full = await decodeEXR(buffer);
+      const { data, width } = await decodeEXR(buffer, { downscale: 2 });
+      const expected = downsampleFloatImage(full.data, 4, 4, 4, 2).data;
+      expect(width).toBe(2);
+      data.forEach((v, i) => expect(v).toBeCloseTo(expected[i]!, 4));
+    });
+
+    it.each([0, 1.5, -2, NaN])('EXR-DS-004: rejects downscale %s', async (downscale) => {
+      await expect(decodeEXR(createTestEXR(), { downscale })).rejects.toThrow('Invalid downscale');
     });
   });
 

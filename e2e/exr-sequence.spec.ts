@@ -17,15 +17,14 @@ if (process.env.CI) {
 }
 
 /** Solid-color frames stored like Netflix's "Sparks" EXRs: uncompressed half-float RGB. */
-async function loadEXRSequence(page: Page, colors: RGB[]): Promise<void> {
-  const size = 64;
+async function loadEXRSequence(page: Page, colors: RGB[], width = 64, height = 64): Promise<void> {
   const files = colors.map((color, i) => {
-    const data = new Float32Array(size * size * 4);
-    for (let p = 0; p < size * size; p++) data.set([...color, 1], p * 4);
+    const data = new Float32Array(width * height * 4);
+    for (let p = 0; p < width * height; p++) data.set([...color, 1], p * 4);
     return {
       name: `shot_${String(i).padStart(5, '0')}.exr`,
       mimeType: 'application/octet-stream',
-      buffer: Buffer.from(encodeEXR({ width: size, height: size, data, includeAlpha: false })),
+      buffer: Buffer.from(encodeEXR({ width, height, data, includeAlpha: false })),
     };
   });
   await page.locator('input[type="file"]').first().setInputFiles(files);
@@ -92,6 +91,23 @@ test.describe('Sequence playback', () => {
   test('EXR-SEQ-002: the picture changes while a PNG sequence plays', async ({ page }) => {
     await loadSequenceFiles(page);
     await expectPictureChangesWhilePlaying(page, 3);
+  });
+
+  test('EXR-SEQ-004: frames larger than the viewer play reduced and still show when paused', async ({ page }) => {
+    const colors: RGB[] = [
+      [1, 0, 0],
+      [0, 1, 0],
+    ];
+    await loadEXRSequence(page, colors, 2560, 1280);
+    await expectPictureChangesWhilePlaying(page, 2);
+
+    await page.evaluate(() => window.openrv?.playback.pause());
+    await expect
+      .poll(async () => {
+        const [r, g, b] = await centerColor(page);
+        return Math.max(r, g) > 200 && Math.min(r, g) < 60 && b < 60;
+      })
+      .toBe(true);
   });
 
   test('EXR-SEQ-003: near-black EXR frames keep detail that exposure can lift', async ({ page }) => {

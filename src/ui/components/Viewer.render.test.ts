@@ -1478,6 +1478,22 @@ describe('Viewer', () => {
       expect(drawWithTransform.mock.calls.map(([, element]) => element)).toContain(frame.image);
     });
 
+    it('VWR-EXR-007: a disposed viewer does not draw a redraw it had scheduled', () => {
+      const callbacks: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => callbacks.push(cb));
+      const render = vi.spyOn(viewer, 'render').mockImplementation(() => {});
+      (viewer as any).pendingRender = false;
+      viewer.refresh();
+      expect(callbacks).toHaveLength(1);
+
+      viewer.dispose();
+      viewer.refresh();
+      for (const cb of callbacks) cb(0);
+      vi.unstubAllGlobals();
+      expect(callbacks).toHaveLength(1);
+      expect(render).not.toHaveBeenCalled();
+    });
+
     it('VWR-EXR-006: playback waits for the render worker instead of queueing frames', async () => {
       const tv = testable(viewer);
       showSequence(tv, [await loadEXRFrame(0, 1)]);
@@ -1493,6 +1509,35 @@ describe('Viewer', () => {
       busy = false;
       viewer.render();
       expect(renderHDR).toHaveBeenCalledTimes(1);
+    });
+
+    it('VWR-EXR-005: plays reduced frames and asks for the full-size one when paused', async () => {
+      const tv = testable(viewer);
+      const data = new Float32Array(2 * 2 * 4).fill(1);
+      const frame: SequenceFrame = {
+        index: 0,
+        frameNumber: 0,
+        file: new File([encodeEXR({ width: 2, height: 2, data })], 'shot_0.exr'),
+      };
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn(async () => new FakeImageBitmap()),
+      );
+      await loadFrameImage(frame, undefined, 2);
+      vi.unstubAllGlobals();
+      showSequence(tv, [frame]);
+      // Far larger than the 640x360 test viewer
+      Object.assign(tv.session.currentSource!, { width: 8192, height: 4320 });
+      vi.spyOn((viewer as any).glRendererManager, 'renderHDRWithWebGL').mockReturnValue(true);
+      const load = (tv.session as any).getSequenceFrameImage as ReturnType<typeof vi.fn>;
+
+      (tv.session as any).isPlaying = true;
+      viewer.render();
+      expect(load).not.toHaveBeenCalled();
+
+      (tv.session as any).isPlaying = false;
+      viewer.render();
+      expect(load).toHaveBeenCalledTimes(1);
     });
 
     it('VWR-EXR-004: a missing frame shown as black is not drawn from float data', async () => {

@@ -303,7 +303,7 @@ describe('ViewerExport', () => {
 
       await renderFrameToCanvas(mockSession, mockPaintEngine, mockPaintRenderer, 5, defaultTransform(), 'none', false);
 
-      expect(mockSession.getSequenceFrameImage).toHaveBeenCalledWith(5);
+      expect(mockSession.getSequenceFrameImage).toHaveBeenCalledWith(5, true);
     });
 
     it('should handle video source with seeking', async () => {

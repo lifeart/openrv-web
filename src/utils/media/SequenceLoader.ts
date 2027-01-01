@@ -5,6 +5,7 @@
 
 import { SUPPORTED_IMAGE_EXTENSIONS, isDecoderBackedExtension } from './SupportedMediaFormats';
 import { decoderRegistry } from '../../formats/DecoderRegistry';
+import { downsampleFloatImage } from '../../formats/downsampleFloatImage';
 import { IPImage, type ColorPrimaries } from '../../core/image/Image';
 
 /** Decoded HDR/pro-format frame data preserved as full-precision Float32Array */
@@ -33,6 +34,8 @@ export interface SequenceFrame {
   decodedData?: DecodedFrameData; // HDR decoded data (preserved full precision)
   /** Float image over `decodedData`, created on first use by `getFrameHDRImage`. */
   hdrImage?: IPImage;
+  /** The loaded pixels are 1/downscale of the file's size. Unset for full size. */
+  downscale?: number;
 }
 
 export interface SequenceInfo {
@@ -239,6 +242,43 @@ export function getHDRImageForBitmap(bitmap: ImageBitmap): IPImage | null {
   return frame?.image === bitmap ? getFrameHDRImage(frame) : null;
 }
 
+/** Whether the frame has pixels of at least 1/downscale of the full size. */
+function isFrameSharpEnough(frame: SequenceFrame, downscale: number): boolean {
+  return isFrameLoaded(frame) && (frame.downscale ?? 1) <= downscale;
+}
+
+const MAX_PLAYBACK_DOWNSCALE = 8;
+
+/** Size reduction each sequence plays with (see `setSequencePlaybackDownscale`). */
+const playbackDownscales = new WeakMap<SequenceFrame[], number>();
+
+/**
+ * Set how far frames may be reduced for playback and preloading, from the size
+ * they are shown at: the largest power of two that still gives every shown
+ * pixel one of its own. Only scene-linear float frames are reduced; a 4096x2160 frame takes
+ * 177 MB at full size and 44 MB at half size.
+ */
+export function setSequencePlaybackDownscale(
+  frames: SequenceFrame[],
+  source: { width: number; height: number },
+  shown: { width: number; height: number },
+): void {
+  const ratio = Math.min(source.width / shown.width, source.height / shown.height);
+  let downscale = 1;
+  while (downscale * 2 <= ratio && downscale < MAX_PLAYBACK_DOWNSCALE) downscale *= 2;
+  playbackDownscales.set(frames, downscale);
+}
+
+export function getSequencePlaybackDownscale(frames: SequenceFrame[]): number {
+  return playbackDownscales.get(frames) ?? 1;
+}
+
+/** Whether a loaded frame should be loaded again to have at least 1/downscale of the full size. */
+export function needsSharperFrame(bitmap: ImageBitmap, downscale: number): boolean {
+  const frame = frameByBitmap.get(bitmap);
+  return frame?.image === bitmap && !isFrameSharpEnough(frame, downscale);
+}
+
 /**
  * Whether a frame is backed by a remote URL (pattern-loaded sequences) rather
  * than a local File. Such frames carry an empty placeholder File and their
@@ -260,6 +300,7 @@ export function releaseFrame(frame: SequenceFrame): void {
   }
   frame.decodedData = undefined;
   frame.hdrImage = undefined;
+  frame.downscale = undefined;
   if (frame.url && !isURLBackedFrame(frame)) {
     URL.revokeObjectURL(frame.url);
     frame.url = undefined;
@@ -298,30 +339,42 @@ export function findNearestLoadedFrame(frames: SequenceFrame[], index: number): 
  *
  * @param frame - The frame to load
  * @param signal - Optional AbortSignal to cancel the load operation
+ * @param downscale - Scene-linear float frames may be loaded at 1/downscale of
+ *   their size. A frame already loaded at a smaller size is loaded again.
  */
-export async function loadFrameImage(frame: SequenceFrame, signal?: AbortSignal): Promise<ImageBitmap> {
+export async function loadFrameImage(
+  frame: SequenceFrame,
+  signal?: AbortSignal,
+  downscale: number = 1,
+): Promise<ImageBitmap> {
   // An abortable load belongs to its caller, so only plain loads are shared.
-  if (signal) return loadFrameImageOnce(frame, signal);
+  if (signal) return loadFrameImageOnce(frame, signal, downscale);
 
   const pending = loadsInFlight.get(frame);
-  if (pending) return pending;
-  const load = loadFrameImageOnce(frame).finally(() => loadsInFlight.delete(frame));
-  loadsInFlight.set(frame, load);
-  return load;
+  if (pending && pending.downscale <= downscale) return pending.image;
+  const image = loadFrameImageOnce(frame, undefined, downscale).finally(() => {
+    if (loadsInFlight.get(frame)?.image === image) loadsInFlight.delete(frame);
+  });
+  loadsInFlight.set(frame, { image, downscale });
+  return image;
 }
 
 /**
  * Plain loads in progress. Playback asks for the same frame again on every tick
  * until it is there; a 4K EXR must not be decoded once per request.
  */
-const loadsInFlight = new WeakMap<SequenceFrame, Promise<ImageBitmap>>();
+const loadsInFlight = new WeakMap<SequenceFrame, { image: Promise<ImageBitmap>; downscale: number }>();
 
-async function loadFrameImageOnce(frame: SequenceFrame, signal?: AbortSignal): Promise<ImageBitmap> {
+async function loadFrameImageOnce(
+  frame: SequenceFrame,
+  signal: AbortSignal | undefined,
+  downscale: number,
+): Promise<ImageBitmap> {
   if (signal?.aborted) {
     throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
   }
 
-  if (frame.image) {
+  if (frame.image && isFrameSharpEnough(frame, downscale)) {
     return frame.image;
   }
 
@@ -335,6 +388,8 @@ async function loadFrameImageOnce(frame: SequenceFrame, signal?: AbortSignal): P
 
   try {
     let bitmap: ImageBitmap;
+    let decodedData: DecodedFrameData | undefined;
+    let loadedDownscale = 1;
 
     if (isDecoderBackedExtension(ext)) {
       // Route through the decoder registry for pro formats (EXR, DPX, Cineon, HDR, TIFF, etc.)
@@ -344,7 +399,9 @@ async function loadFrameImageOnce(frame: SequenceFrame, signal?: AbortSignal): P
         throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
       }
 
-      const result = await decoderRegistry.detectAndDecode(buffer);
+      const result = await (downscale > 1 && decoderRegistry.detectFormat(buffer) === 'exr'
+        ? decoderRegistry.detectAndDecode(buffer, { downscale })
+        : decoderRegistry.detectAndDecode(buffer));
       if (!result) {
         throw new Error(`No decoder found for format: ${ext}`);
       }
@@ -353,8 +410,8 @@ async function loadFrameImageOnce(frame: SequenceFrame, signal?: AbortSignal): P
         throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
       }
 
-      // Store full-precision decoded data for the HDR rendering path
-      frame.decodedData = {
+      // Full-precision decoded data for the HDR rendering path
+      decodedData = {
         data: result.data,
         width: result.width,
         height: result.height,
@@ -364,9 +421,21 @@ async function loadFrameImageOnce(frame: SequenceFrame, signal?: AbortSignal): P
         ...(result.colorPrimaries ? { colorPrimaries: result.colorPrimaries } : {}),
         ...(result.chromaticities ? { chromaticities: result.chromaticities } : {}),
       };
+      if (downscale > 1 && isSceneLinear(decodedData)) {
+        loadedDownscale = downscale;
+        if (decodedData.formatName !== 'exr') {
+          const { data, width, height, channels } = decodedData;
+          Object.assign(decodedData, downsampleFloatImage(data, width, height, channels, downscale));
+        }
+      }
 
       // Also generate an ImageBitmap preview for dimension queries and fallback display
-      bitmap = await float32ToImageBitmap(result.data, result.width, result.height, result.channels);
+      bitmap = await float32ToImageBitmap(
+        decodedData.data,
+        decodedData.width,
+        decodedData.height,
+        decodedData.channels,
+      );
     } else {
       // Browser-native formats (PNG, JPEG, WebP, etc.) use createImageBitmap directly.
       // createImageBitmap runs on a background thread and doesn't block the main thread.
@@ -382,7 +451,18 @@ async function loadFrameImageOnce(frame: SequenceFrame, signal?: AbortSignal): P
       throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
     }
 
+    if (frame.image) {
+      // Another load finished meanwhile: keep the sharper pixels.
+      if (isFrameSharpEnough(frame, loadedDownscale)) {
+        bitmap.close();
+        return frame.image;
+      }
+      frame.image.close();
+    }
     frame.image = bitmap;
+    frame.decodedData = decodedData;
+    frame.hdrImage = undefined;
+    frame.downscale = loadedDownscale > 1 ? loadedDownscale : undefined;
     frameByBitmap.set(bitmap, frame);
     return bitmap;
   } catch (err: any) {
@@ -400,17 +480,28 @@ async function loadFrameImageOnce(frame: SequenceFrame, signal?: AbortSignal): P
  */
 export const SEQUENCE_CACHE_BUDGET_BYTES = 1.5 * 1024 ** 3;
 
+/** Frames of this sequence that fit the memory budget, or null when their size is not known yet. */
+function countFramesInBudget(frames: SequenceFrame[]): number | null {
+  const sample = frames.find((frame) => frame.image);
+  if (!sample?.image) return null;
+  const bytes = sample.image.width * sample.image.height * 4 + (sample.decodedData?.data.byteLength ?? 0);
+  if (!(bytes > 0)) return null;
+  if (!isSceneLinear(sample.decodedData)) return Math.floor(SEQUENCE_CACHE_BUDGET_BYTES / bytes);
+
+  // Frames are kept at playback size, next to the full-size frame shown while paused.
+  const fullBytes = bytes * (sample.downscale ?? 1) ** 2;
+  const downscale = getSequencePlaybackDownscale(frames);
+  if (downscale === 1) return Math.floor(SEQUENCE_CACHE_BUDGET_BYTES / fullBytes);
+  return 1 + Math.floor((SEQUENCE_CACHE_BUDGET_BYTES - fullBytes) / (fullBytes / downscale ** 2));
+}
+
 /**
  * Limit a per-side frame window so that the whole window (both sides and the
  * center frame) fits the memory budget. Always leaves one frame per side.
  */
 function fitWindowToBudget(frames: SequenceFrame[], windowSize: number): number {
-  const sample = frames.find((frame) => frame.image);
-  if (!sample?.image) return windowSize;
-  const bytes = sample.image.width * sample.image.height * 4 + (sample.decodedData?.data.byteLength ?? 0);
-  if (!(bytes > 0)) return windowSize;
-  const perSide = Math.floor((SEQUENCE_CACHE_BUDGET_BYTES / bytes - 1) / 2);
-  return Math.min(windowSize, Math.max(1, perSide));
+  const count = countFramesInBudget(frames);
+  return count === null ? windowSize : Math.min(windowSize, Math.max(1, Math.floor((count - 1) / 2)));
 }
 
 /** Latest decoder-backed preload per sequence; an older run stops when a newer one starts. */
@@ -450,8 +541,12 @@ export async function preloadFrames(
       for (const i of distance === 0 ? [currentIndex] : [currentIndex + distance, currentIndex - distance]) {
         if (signal?.aborted || preloadRuns.get(frames) !== run) return;
         const frame = i >= start && i <= end ? frames[i] : undefined;
+        // The size is read for every frame: the viewer sets it after the first preload starts.
+        const downscale = getSequencePlaybackDownscale(frames);
         // A frame that fails to decode must not stop the others.
-        if (frame && !isFrameLoaded(frame)) await loadFrameImage(frame, signal).catch(() => undefined);
+        if (frame && !isFrameSharpEnough(frame, downscale)) {
+          await loadFrameImage(frame, signal, downscale).catch(() => undefined);
+        }
       }
     }
     return;
@@ -471,18 +566,21 @@ export async function preloadFrames(
 
 /**
  * Release memory for frames outside the cache window. The window shrinks for
- * large frames so that the loaded ones stay within the memory budget.
+ * large frames so that the loaded ones stay within the memory budget. A
+ * scene-linear sequence that fits as a whole is kept, so that it loops from
+ * memory; its full-size frames away from the playhead are still released.
  */
 export function releaseDistantFrames(frames: SequenceFrame[], currentIndex: number, keepWindow: number = 10): void {
   const keep = fitWindowToBudget(frames, keepWindow);
+  const downscale = getSequencePlaybackDownscale(frames);
+  const fitsWhole = downscale > 1 && frames.length <= (countFramesInBudget(frames) ?? 0);
   for (let i = 0; i < frames.length; i++) {
+    const frame = frames[i];
     const distance = Math.abs(i - currentIndex);
-    if (distance > keep) {
-      const frame = frames[i];
-      if (frame) {
-        releaseFrame(frame);
-      }
-    }
+    if (!frame || distance === 0) continue;
+    // Left over from a pause; it takes as much memory as several playback-size frames.
+    const oversized = isSceneLinear(frame.decodedData) && (frame.downscale ?? 1) < downscale;
+    if (oversized || (distance > keep && !fitsWhole)) releaseFrame(frame);
   }
 }
 
