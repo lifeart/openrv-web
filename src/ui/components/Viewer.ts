@@ -1236,7 +1236,7 @@ export class Viewer implements ViewerAccessor {
   }
 
   private scheduleRender(): void {
-    // During video playback, the tick loop handles all rendering via renderDirect().
+    // During playback (video or sequence), the tick loop handles all rendering via renderDirect().
     // Skip scheduling to prevent render storm that starves the video decoder.
     if (this.session.isPlaying) return;
 
