@@ -5616,3 +5616,16 @@ A subsequent review preferred structural enforcement over a runtime warning, on 
 - 6 documentation-pinning tests passing.
 - 139 tests passing in `src/render/shaders` + `src/utils/effects/EffectProcessor.test.ts`.
 - `npx tsc --noEmit` clean.
+
+## Issue #606: LogC4, AgX, Cineon, EXR data layers and the source probe gave wrong values
+
+**Root cause**:
+- **ARRI LogC4** (`TransferFunctions.ts`, `LogCurves.ts`): the constants did not match the ARRI specification. Code 0.2784 (18% grey) decoded to -0.022 and was shown as black. Tests only checked round trips, which a wrong curve passes too.
+- **AgX**: the polynomial returns display-encoded values, but they were passed on as linear light, so the sRGB transfer was applied on top. 18% grey was shown at code 187 instead of 128.
+- **Cineon linearize** (`u_linearizeLogType = 1`): the factor of 0.002 density per 10-bit code was applied to values normalized to 0-1. Code 470 gave 0.635 instead of 0.183.
+- **EXR layers**: a layer without R/G/B/A/Y channels (`motion.u/v`) fell back to the main image, and `N.X/Y/Z` showed N.Y in all three channels. Data layers also went through the color primaries matrix.
+- **Pixel probe, Source mode**: the value was read with `Math.round`, the coordinates with `Math.floor`, so a zoomed-in view often showed the neighbouring pixel.
+
+**Fix**: LogC4 uses the published constants, AgX ends with `pow(x, 2.2)` in GLSL, WGSL and on the CPU, Cineon scales to code values first, vector layers map to R/G/B in component order without a primaries conversion, and the probe uses `displayToSourceCoordinates`. A layer that has nothing to display is refused.
+
+**Tests added**: published curve points for LogC4 and Cineon, AgX code values, equal grey for all camera log inputs, layer mapping and values, the probe at 8x zoom, and GPU tests for Cineon and AgX.

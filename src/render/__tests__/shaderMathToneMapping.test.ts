@@ -235,6 +235,17 @@ describe('XE-TM: AgX tone mapping', () => {
     expect(Math.abs(result.g - result.b)).toBeLessThan(TOL);
   });
 
+  it('XE-TM-031b: output is linear light, so sRGB encoding gives the AgX code values', () => {
+    // Reference: three.js AgXToneMapping, which linearizes with pow(2.2) after the outset.
+    const srgbCode = (v: number): number =>
+      Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+    expect(srgbCode(tonemapAgX(0.01, 0.01, 0.01).g)).toBe(18);
+    expect(srgbCode(tonemapAgX(0.18, 0.18, 0.18).g)).toBe(128);
+    expect(srgbCode(tonemapAgX(1, 1, 1).g)).toBe(202);
+    // The HDR headroom scales the result, not the curve
+    expect(tonemapAgX(0.54, 0.54, 0.54, 3).g).toBeCloseTo(3 * tonemapAgX(0.18, 0.18, 0.18).g, 10);
+  });
+
   it('XE-TM-032: input 1.0 (SDR white)', () => {
     const result = tonemapAgX(1.0, 1.0, 1.0);
     expect(result.r).toBeGreaterThan(0.3);

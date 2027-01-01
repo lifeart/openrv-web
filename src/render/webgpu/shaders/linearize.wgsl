@@ -24,11 +24,11 @@ struct Uniforms {
 // --- Cineon log-to-linear ---
 // refBlack=95, refWhite=685 (out of 1023), softClip=0
 fn cineonLogToLinear(x: f32) -> f32 {
-  let refBlack = 95.0 / 1023.0;
-  let refWhite = 685.0 / 1023.0;
+  let refBlack = 95.0;
+  let refWhite = 685.0;
   let gain = 1.0 / (1.0 - pow(10.0, (refBlack - refWhite) * 0.002 / 0.6));
   let offset = gain - 1.0;
-  return (gain * pow(10.0, (x - refWhite) * 0.002 / 0.6)) - offset;
+  return (gain * pow(10.0, (x * 1023.0 - refWhite) * 0.002 / 0.6)) - offset;
 }
 
 // --- Thomson Viper log-to-linear ---

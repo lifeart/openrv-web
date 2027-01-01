@@ -5,13 +5,14 @@
  * full viewer.frag.glsl shader with all other stages set to identity,
  * then reading back float pixels from an FBO to verify EOTF math.
  */
-import { describe, it, afterEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { createTestGL, compileShader, linkProgram, createFullscreenQuad } from './helpers/webgl2';
 import { readPixelsGLFloat, expectPixel } from './helpers/pixels';
 import { createSolidTexture } from './helpers/textures';
 import { EPSILON } from './helpers/tolerance';
 import { setupIdentityPipeline } from './helpers/pipeline';
 import { hlgToLinear } from '../__tests__/shaderMathReference';
+import { tonemapAgX } from '../../utils/effects/effectProcessing.shared';
 
 import viewerVertSrc from '../shaders/viewer.vert.glsl?raw';
 import viewerFragSrc from '../shaders/viewer.frag.glsl?raw';
@@ -196,6 +197,51 @@ describe('Linearize Stage — EOTF Pixel Accuracy (real GPU)', () => {
   });
 
   // --- HLG EOTF (u_inputTransfer = 1) ---
+
+  describe('Cineon log via linearize (u_linearizeLogType = 1)', () => {
+    it('10-bit codes 95, 470 and 685 map to 0, 0.1832 and 1', () => {
+      setup();
+      setupIdentityPipeline(gl, program);
+      gl.uniform1i(gl.getUniformLocation(program, 'u_linearizeLogType'), 1);
+      const { texture, dispose: disposeTex } = createSolidTexture(
+        gl,
+        95 / 1023,
+        470 / 1023,
+        685 / 1023,
+        1.0,
+        'float32',
+      );
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform1i(gl.getUniformLocation(program, 'u_texture'), 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.fbo);
+      gl.viewport(0, 0, W, H);
+      quad.draw();
+      const pixels = readPixelsGLFloat(gl, fbo.fbo, W, H);
+      disposeTex();
+      expectPixel(pixels, W, 0, 0, { r: 0.0, g: 0.1832, b: 1.0, a: 1.0 }, EPSILON.HDR_HALF);
+    });
+  });
+
+  describe('AgX tone mapping (u_toneMappingOperator = 4)', () => {
+    it('outputs linear light: 18% grey gives 0.2145, which sRGB encodes to 128', () => {
+      setup();
+      setupIdentityPipeline(gl, program);
+      gl.uniform1i(gl.getUniformLocation(program, 'u_toneMappingOperator'), 4);
+      const { texture, dispose: disposeTex } = createSolidTexture(gl, 0.18, 0.18, 0.18, 1.0, 'float32');
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform1i(gl.getUniformLocation(program, 'u_texture'), 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.fbo);
+      gl.viewport(0, 0, W, H);
+      quad.draw();
+      const pixels = readPixelsGLFloat(gl, fbo.fbo, W, H);
+      disposeTex();
+      const { r, g, b } = tonemapAgX(0.18, 0.18, 0.18);
+      expect(g).toBeCloseTo(0.2145, 3);
+      expectPixel(pixels, W, 0, 0, { r, g, b, a: 1.0 }, EPSILON.HDR_HALF);
+    });
+  });
 
   describe('HLG EOTF (u_inputTransfer = 1)', () => {
     it('HLG 0.0 -> linear 0.0', () => {

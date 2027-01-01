@@ -375,7 +375,9 @@ fn tonemapAgX(color: vec3f, hdrHeadroom: f32) -> vec3f {
   scaled = clamp(scaled, vec3f(0.0), vec3f(1.0));
   scaled = agxDefaultContrastApprox(scaled);
   scaled = AgXOutsetMatrix * scaled;
-  scaled = clamp(scaled, vec3f(0.0), vec3f(1.0));
+  // The sigmoid's output is display-encoded (gamma 2.2). Linearize it: the
+  // display transfer is applied later.
+  scaled = pow(clamp(scaled, vec3f(0.0), vec3f(1.0)), vec3f(2.2));
   return scaled * headroom;
 }
 

@@ -177,6 +177,16 @@ describe('TransferFunctions', () => {
   // ARRI LogC4 Tests
   // ==========================================================================
   describe('ARRI LogC4', () => {
+    // Points of the ARRI LogC4 specification. Round trips alone cannot tell a
+    // right curve from a wrong one.
+    it('LogC4 matches the published curve', () => {
+      expect(logC4Encode(0)).toBeCloseTo(95 / 1023, 6); // black: 10-bit code 95
+      expect(logC4Encode(0.18)).toBeCloseTo(0.2784, 4); // 18% grey
+      expect(logC4Decode(0.2784)).toBeCloseTo(0.18, 4);
+      expect(logC4Decode(1)).toBeCloseTo(469.8, 1); // clipping point
+      expect(logC4Encode(469.8)).toBeCloseTo(1, 4);
+    });
+
     it('LogC4 encode/decode roundtrip', () => {
       const testValues = [0, 0.001, 0.01, 0.18, 0.5, 1.0, 2.0];
       for (const v of testValues) {
@@ -205,28 +215,18 @@ describe('TransferFunctions', () => {
       expect(logC4Decode(Infinity)).toBe(1);
     });
 
-    it('LogC4 encode/decode roundtrip at ENCODED_CUT boundary', () => {
-      // The ENCODED_CUT must be computed as (CUT * S + T) / 14.0
-      // so that encode and decode use a consistent switch point.
-      // This ensures exact roundtrip at the CUT boundary.
-      const CUT = 0.00937677;
-
-      // Verify roundtrip near and at the cut point is accurate
-      const encoded = logC4Encode(CUT);
-      const decoded = logC4Decode(encoded);
-      expect(decoded).toBeCloseTo(CUT, 6);
-
-      // Values just below the cut point should also roundtrip correctly
-      const belowCut = CUT - 1e-6;
-      const encodedBelow = logC4Encode(belowCut);
-      const decodedBelow = logC4Decode(encodedBelow);
-      expect(decodedBelow).toBeCloseTo(belowCut, 6);
-
-      // Values just above the cut point should roundtrip through the log2 path
-      const aboveCut = CUT + 1e-4;
-      const encodedAbove = logC4Encode(aboveCut);
-      const decodedAbove = logC4Decode(encodedAbove);
-      expect(decodedAbove).toBeCloseTo(aboveCut, 4);
+    it('LogC4 is continuous where the linear toe meets the log segment', () => {
+      // The segments meet at encoded value 0, a small negative scene value.
+      const cut = logC4Decode(0);
+      expect(cut).toBeLessThan(0);
+      expect(logC4Encode(cut)).toBeCloseTo(0, 9);
+      for (const delta of [-1e-4, -1e-7, 1e-7, 1e-4]) {
+        expect(logC4Decode(logC4Encode(cut + delta))).toBeCloseTo(cut + delta, 9);
+        // No jump or kink: the step is as large as the slope at the cut predicts.
+        const slope = (logC4Encode(cut + delta) - logC4Encode(cut)) / delta;
+        expect(slope).toBeGreaterThan(8.7);
+        expect(slope).toBeLessThan(8.9);
+      }
     });
   });
 

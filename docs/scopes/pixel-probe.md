@@ -46,6 +46,10 @@ Buttons at the bottom of the overlay allow selecting which format to emphasize:
 
 The selected format is highlighted. All formats are always visible in the overlay regardless of selection.
 
+## Source and Rendered Values
+
+In **Rendered** mode the probe shows the values after the grade and the display transform. In **Source** mode it shows the decoded values of the file. Source values always belong to the pixel whose X/Y coordinates are shown, at any zoom level.
+
 ## Lock Position
 
 Click on the canvas while the probe is enabled to lock the probe at the current position. The lock indicator icon in the overlay header changes to show the locked state. While locked, moving the mouse does not update the probe values -- they remain fixed at the locked position.

@@ -73,6 +73,8 @@ The Academy Color Encoding System reference rendering transform (RRT). This is t
 
 A modern tone mapping approach developed by Troy Sobotka and adopted by Blender 4.x. AgX provides excellent hue preservation during highlight compression, avoiding the color shifts (particularly in saturated reds and blues) that some other operators exhibit.
 
+The AgX curve produces display-encoded values, which are converted back to linear light before the display transfer function is applied. With the sRGB display profile, 18% grey is shown at code value 128.
+
 **Best for:** CG renders with highly saturated colors, archviz, product visualization.
 
 ### PBR Neutral

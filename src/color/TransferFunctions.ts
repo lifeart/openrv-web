@@ -129,26 +129,27 @@ export function logC3Decode(encoded: number): number {
 // ARRI LogC4 - ARRI ALEXA 35
 // =============================================================================
 
-const LOGC4_A = 2231.82630906905;
-const LOGC4_B = 64.0;
-const LOGC4_C = 0.0740718950408889;
-const LOGC4_S = 7.0;
-const LOGC4_T = 1.0;
-const LOGC4_CUT = 0.00937677;
-// Encoded cut point (value of the encoding function at LOGC4_CUT)
-const LOGC4_ENCODED_CUT = (LOGC4_CUT * LOGC4_S + LOGC4_T) / 14.0;
+// Constants of the ARRI LogC4 specification ("ARRI LogC4 Logarithmic Color Space").
+const LOGC4_A = (Math.pow(2, 18) - 16) / 117.45;
+const LOGC4_B = (1023 - 95) / 1023;
+const LOGC4_C = 95 / 1023;
+// Linear toe: slope and the scene value that encodes to 0, where the toe meets the log segment.
+const LOGC4_S = (7 * Math.LN2 * Math.pow(2, 7 - (14 * LOGC4_C) / LOGC4_B)) / (LOGC4_A * LOGC4_B);
+const LOGC4_T = (Math.pow(2, 14 * (-LOGC4_C / LOGC4_B) + 6) - 64) / LOGC4_A;
 
 /**
  * ARRI LogC4 OETF - linear to LogC4
+ *
+ * 18% grey encodes to 0.2784 (10-bit code 285).
  */
 export function logC4Encode(linear: number): number {
   if (!Number.isFinite(linear)) {
     return Number.isNaN(linear) ? 0 : linear > 0 ? 1 : 0;
   }
-  if (linear >= LOGC4_CUT) {
-    return (Math.log2(linear * LOGC4_A + LOGC4_B) + LOGC4_C) / 14.0;
+  if (linear >= LOGC4_T) {
+    return ((Math.log2(LOGC4_A * linear + 64) - 6) / 14) * LOGC4_B + LOGC4_C;
   }
-  return (linear * LOGC4_S + LOGC4_T) / 14.0;
+  return (linear - LOGC4_T) / LOGC4_S;
 }
 
 /**
@@ -158,11 +159,10 @@ export function logC4Decode(encoded: number): number {
   if (!Number.isFinite(encoded)) {
     return Number.isNaN(encoded) ? 0 : encoded > 0 ? 1 : 0;
   }
-  const x = encoded * 14.0;
-  if (encoded >= LOGC4_ENCODED_CUT) {
-    return (Math.pow(2, x - LOGC4_C) - LOGC4_B) / LOGC4_A;
+  if (encoded >= 0) {
+    return (Math.pow(2, (14 * (encoded - LOGC4_C)) / LOGC4_B + 6) - 64) / LOGC4_A;
   }
-  return (x - LOGC4_T) / LOGC4_S;
+  return encoded * LOGC4_S + LOGC4_T;
 }
 
 // =============================================================================

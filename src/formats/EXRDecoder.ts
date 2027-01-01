@@ -2706,7 +2706,8 @@ export function exrToIPImage(result: EXRDecodeResult, sourcePath?: string): IPIm
   };
 
   const chroma = result.header.chromaticities;
-  if (chroma) {
+  // The primaries describe colour channels: normals or motion must keep their values.
+  if (chroma && !isDataLayer(result.header.channels, result.decodedLayer)) {
     if (metadata.attributes) {
       metadata.attributes.chromaticities = Array.from(chroma);
       const known = identifyChromaticities(chroma);
@@ -2893,6 +2894,79 @@ export function getChannelsForLayer(allChannels: EXRChannel[], layerName: string
   return allChannels.filter((ch) => ch.name.startsWith(prefix));
 }
 
+/** Order of the components of a vector layer (normals, positions, motion, UVs). */
+const VECTOR_COMPONENTS = ['X', 'Y', 'Z', 'W', 'U', 'V'];
+
+/**
+ * Map the channels of one layer to the R/G/B/A outputs.
+ *
+ * - Colour layers (any of R, G, B): by name.
+ * - Luminance (Y without X or Z): Y in all three outputs.
+ * - Everything else is data: vector components in X, Y, Z / U, V order, then
+ *   other channels in file order, the first three as R, G, B. A single channel
+ *   is shown as grey.
+ *
+ * @param names - Full channel names of the layer, e.g. ['N.X', 'N.Y', 'N.Z']
+ */
+function mapLayerChannels(names: string[]): { channels: Map<string, string>; isData: boolean } {
+  const channels = new Map<string, string>();
+  const bySuffix = new Map<string, string>();
+  for (const name of names) bySuffix.set(name.substring(name.lastIndexOf('.') + 1).toUpperCase(), name);
+  const find = (...suffixes: string[]): string | undefined => {
+    for (const suffix of suffixes) {
+      const name = bySuffix.get(suffix);
+      if (name !== undefined) return name;
+    }
+    return undefined;
+  };
+  const setGrey = (name: string): void => {
+    for (const output of ['R', 'G', 'B']) channels.set(output, name);
+  };
+
+  const r = find('R', 'RED');
+  const g = find('G', 'GREEN');
+  const b = find('B', 'BLUE');
+  const a = find('A', 'ALPHA');
+  const luminance = find('Y', 'LUMINANCE');
+
+  let isData = false;
+  if (r !== undefined || g !== undefined || b !== undefined) {
+    if (r !== undefined) channels.set('R', r);
+    if (g !== undefined) channels.set('G', g);
+    if (b !== undefined) channels.set('B', b);
+  } else if (luminance !== undefined && !bySuffix.has('X') && !bySuffix.has('Z')) {
+    setGrey(luminance);
+  } else {
+    const components = VECTOR_COMPONENTS.map((c) => bySuffix.get(c)).filter((name) => name !== undefined);
+    const rest = names.filter((name) => name !== a && !components.includes(name));
+    const data = [...components, ...rest];
+    isData = data.length > 0;
+    const first = data[0];
+    if (data.length === 1 && first !== undefined) {
+      setGrey(first);
+    } else {
+      for (const [i, output] of ['R', 'G', 'B'].entries()) {
+        const name = data[i];
+        if (name !== undefined) channels.set(output, name);
+      }
+    }
+  }
+  if (a !== undefined) channels.set('A', a);
+  return { channels, isData };
+}
+
+/**
+ * Whether a layer holds data (normals, motion, depth...) and not colour, going
+ * by its channel names. Data must not go through a colour primaries conversion.
+ */
+export function isDataLayer(channels: EXRChannel[], layerName: string | undefined): boolean {
+  if (!layerName || layerName === 'RGBA') return false;
+  const names = getChannelsForLayer(channels, layerName)
+    .filter((ch) => ch.pixelType !== EXRPixelType.UINT)
+    .map((ch) => ch.name);
+  return mapLayerChannels(names).isData;
+}
+
 /**
  * Parse channel remapping or layer selection to get the channels to extract
  * Returns a mapping of output channel (R/G/B/A) to input channel name
@@ -2921,28 +2995,16 @@ export function resolveChannelMapping(header: EXRHeader, options?: EXRDecodeOpti
       (ch) => ch.name.startsWith(prefix) && ch.pixelType !== EXRPixelType.UINT,
     );
 
-    for (const ch of layerChannels) {
-      const suffix = ch.name.substring(prefix.length).toUpperCase();
-      // Map common suffixes to output channels
-      if (suffix === 'R' || suffix === 'RED') mapping.set('R', ch.name);
-      else if (suffix === 'G' || suffix === 'GREEN') mapping.set('G', ch.name);
-      else if (suffix === 'B' || suffix === 'BLUE') mapping.set('B', ch.name);
-      else if (suffix === 'A' || suffix === 'ALPHA') mapping.set('A', ch.name);
-      else if (suffix === 'Y' || suffix === 'LUMINANCE') {
-        // Grayscale - map to all RGB
-        mapping.set('R', ch.name);
-        mapping.set('G', ch.name);
-        mapping.set('B', ch.name);
-      }
+    for (const [output, name] of mapLayerChannels(layerChannels.map((ch) => ch.name)).channels) {
+      mapping.set(output, name);
     }
-
-    // If layer has only one channel, treat it as grayscale
-    const onlyChannel = layerChannels.length === 1 ? layerChannels[0] : undefined;
-    if (onlyChannel && mapping.size === 0) {
-      const ch = onlyChannel;
-      mapping.set('R', ch.name);
-      mapping.set('G', ch.name);
-      mapping.set('B', ch.name);
+    if (mapping.size === 0) {
+      // Never fall back to the default RGBA channels: that would show the
+      // beauty pass under the name of the requested layer.
+      throw new DecoderError(
+        'EXR',
+        `Layer '${options.layer}' has no channels that can be displayed (UINT channels are not supported)`,
+      );
     }
   } else {
     // Default RGBA mapping

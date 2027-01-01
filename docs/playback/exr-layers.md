@@ -42,8 +42,11 @@ For multi-layer EXR files, OpenRV Web maps layer channels to the display RGBA ch
 - A layer with R, G, B channels maps directly to display RGB
 - A layer with R, G, B, A channels maps to display RGBA
 - A single-channel layer maps to all three display RGB channels (grayscale display)
+- A vector layer maps its components in order: `N.X`, `N.Y`, `N.Z` or `motion.u`, `motion.v` to Red, Green, Blue. Other names map in file order, the first three channels
+- Such data layers skip the conversion from the file's color primaries, so their values stay as stored
+- A layer without displayable channels (UINT only) is refused instead of showing the main image
 
-Custom channel remapping is available through the `setChannelRemapping()` API for advanced workflows. This allows mapping arbitrary EXR channels to the display channels -- for example, mapping `normal.X` to Red, `normal.Y` to Green, and `normal.Z` to Blue.
+Custom channel remapping is available through the `setChannelRemapping()` API for advanced workflows. This allows mapping arbitrary EXR channels to the display channels -- for example, mapping `specular.R` to Red and `diffuse.G` to Green.
 
 ```javascript
 // Example: View normal map channels

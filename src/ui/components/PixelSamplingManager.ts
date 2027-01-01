@@ -17,7 +17,7 @@ import { type Renderer } from '../../render/Renderer';
 import { type RenderWorkerProxy } from '../../render/RenderWorkerProxy';
 import { type Session } from '../../core/session/Session';
 import { safeCanvasContext2D } from '../../color/ColorProcessingFacade';
-import { getPixelCoordinates, getPixelColor } from './ViewerInteraction';
+import { displayToSourceCoordinates, getPixelCoordinates, getPixelColor } from './ViewerInteraction';
 import type { IPImage } from '../../core/image/Image';
 import { Logger } from '../../utils/Logger';
 import { floatRGBAToImageData } from '../../utils/math';
@@ -251,8 +251,14 @@ export class PixelSamplingManager {
       return { pixels: null, width: 0, height: 0 };
     }
 
-    const fx = Math.max(0, Math.min(width - 1, Math.round((position.x / displayWidth) * width)));
-    const fyTop = Math.max(0, Math.min(height - 1, Math.round((position.y / displayHeight) * height)));
+    const { x: fx, y: fyTop } = displayToSourceCoordinates(
+      position.x,
+      position.y,
+      displayWidth,
+      displayHeight,
+      width,
+      height,
+    );
 
     const halfSize = Math.floor(sampleSize / 2);
     const rx = Math.max(0, fx - halfSize);
@@ -305,8 +311,15 @@ export class PixelSamplingManager {
     const arr = image.getTypedArray();
 
     // Map display coordinates to source image coordinates
-    const srcX = Math.max(0, Math.min(imgW - 1, Math.round((position.x / displayWidth) * imgW)));
-    const srcY = Math.max(0, Math.min(imgH - 1, Math.round((position.y / displayHeight) * imgH)));
+    // (the same mapping as the X/Y readout, so the value belongs to the pixel named there)
+    const { x: srcX, y: srcY } = displayToSourceCoordinates(
+      position.x,
+      position.y,
+      displayWidth,
+      displayHeight,
+      imgW,
+      imgH,
+    );
 
     // Normalisation factor to bring values into 0-1 float range
     let norm: number;
