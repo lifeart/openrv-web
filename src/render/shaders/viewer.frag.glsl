@@ -187,7 +187,7 @@
       uniform float u_tmDragoBias;       // default 0.85
       uniform float u_tmDragoLmax;       // scene max luminance
       uniform float u_tmDragoLwa;        // scene average luminance
-      uniform float u_tmDragoBrightness; // post-Drago brightness multiplier (default 2.0)
+      uniform float u_tmDragoBrightness; // post-Drago brightness multiplier (default log2(10): scene peak = white)
 
       // Gamut mapping
       uniform bool u_gamutMappingEnabled;

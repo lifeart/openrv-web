@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { DEFAULT_DRAGO_BRIGHTNESS } from '../../core/types/effects';
 import {
   tonemapReinhardChannel,
   tonemapFilmicChannel,
@@ -999,7 +1000,7 @@ describe('Drago Tone Mapping', () => {
   });
 
   it('HDRTM-U_DRAGO_009: operates per-channel via dispatcher (with default brightness)', () => {
-    const defaultBrightness = 2.0;
+    const defaultBrightness = DEFAULT_DRAGO_BRIGHTNESS;
     const rgb = applyToneMappingToRGB(0.3, 0.5, 0.7, 'drago');
     expect(rgb.r).not.toBe(rgb.g);
     expect(rgb.g).not.toBe(rgb.b);
@@ -1010,9 +1011,28 @@ describe('Drago Tone Mapping', () => {
   });
 
   it('HDRTM-U_DRAGO_010: channel dispatcher includes drago (with default brightness)', () => {
-    const defaultBrightness = 2.0;
+    const defaultBrightness = DEFAULT_DRAGO_BRIGHTNESS;
     const result = applyToneMappingToChannel(0.5, 'drago');
     expect(result).toBeCloseTo(tonemapDragoChannel(0.5) * defaultBrightness, 5);
+  });
+
+  it('HDRTM-U_DRAGO_011: with the default brightness it is the published curve, scene peak = white', () => {
+    // Drago et al. 2003, equation 4, with Ldmax * 0.01 = 1
+    const published = (Lw: number, Lwa: number, Lmax: number, bias: number): number =>
+      (1 / Math.log10(Lmax / Lwa + 1)) *
+      (Math.log(Lw / Lwa + 1) / Math.log(2 + 8 * Math.pow(Lw / Lmax, Math.log(bias) / Math.log(0.5))));
+
+    for (const [dragoLwa, dragoLmax] of [
+      [0.2, 1.5],
+      [0.1, 8],
+      [0.01, 100],
+    ] as const) {
+      const map = (v: number) => applyToneMappingToChannel(v, 'drago', { dragoLwa, dragoLmax });
+      expect(map(dragoLmax)).toBeCloseTo(1, 6);
+      for (const v of [0.001, 0.02, 0.18, 0.5, 1]) {
+        expect(map(v)).toBeCloseTo(published(v, dragoLwa, dragoLmax, 0.85), 6);
+      }
+    }
   });
 
   it('all eight operators map 0 to approximately 0 (including drago)', () => {

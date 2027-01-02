@@ -30,6 +30,7 @@ export {
 
 // Local imports for constants used within this file
 import { LUMA_R, LUMA_G, LUMA_B } from '../../config/RenderConfig';
+import { DEFAULT_DRAGO_BRIGHTNESS } from '../../core/types/effects';
 import { clamp } from '../math';
 
 // ============================================================================
@@ -149,7 +150,7 @@ export interface WorkerToneMappingState {
   dragoBias?: number; // Drago bias (default 0.85)
   dragoLwa?: number; // Scene average luminance (from LuminanceAnalyzer)
   dragoLmax?: number; // Scene max luminance (from LuminanceAnalyzer)
-  dragoBrightness?: number; // Post-Drago brightness multiplier (default 2.0)
+  dragoBrightness?: number; // Post-Drago brightness multiplier (default log2(10): scene peak = white)
 }
 
 export interface WorkerDeinterlaceParams {
@@ -840,7 +841,7 @@ export function applyToneMappingToChannel(value: number, operator: string, param
     case 'gt':
       return tonemapGTChannel(value, headroom);
     case 'drago': {
-      const brightness = params?.dragoBrightness ?? 2.0;
+      const brightness = params?.dragoBrightness ?? DEFAULT_DRAGO_BRIGHTNESS;
       return tonemapDragoChannel(value, params?.dragoBias, params?.dragoLwa, params?.dragoLmax, headroom) * brightness;
     }
     default:
@@ -893,7 +894,7 @@ export function applyToneMappingToRGB(
     case 'acesHill':
       return tonemapACESHill(r, g, b, headroom);
     case 'drago': {
-      const brightness = params?.dragoBrightness ?? 2.0;
+      const brightness = params?.dragoBrightness ?? DEFAULT_DRAGO_BRIGHTNESS;
       return {
         r: tonemapDragoChannel(r, params?.dragoBias, params?.dragoLwa, params?.dragoLmax, headroom) * brightness,
         g: tonemapDragoChannel(g, params?.dragoBias, params?.dragoLwa, params?.dragoLmax, headroom) * brightness,

@@ -6,6 +6,7 @@
  * and returns whether texture units were initialized.
  */
 
+import { DEFAULT_DRAGO_BRIGHTNESS } from '../core/types/effects';
 import type { ShaderProgram } from './ShaderProgram';
 import type { InternalShaderState, TextureCallbacks } from './ShaderStateTypes';
 import {
@@ -176,7 +177,7 @@ export function applyUniforms(
     shader.setUniform('u_tmDragoBias', s.toneMappingState.dragoBias ?? 0.85);
     shader.setUniform('u_tmDragoLwa', s.toneMappingState.dragoLwa ?? 0.2);
     shader.setUniform('u_tmDragoLmax', s.toneMappingState.dragoLmax ?? 1.5);
-    shader.setUniform('u_tmDragoBrightness', s.toneMappingState.dragoBrightness ?? 2.0);
+    shader.setUniform('u_tmDragoBrightness', s.toneMappingState.dragoBrightness ?? DEFAULT_DRAGO_BRIGHTNESS);
     shader.setUniform('u_tmFilmicWhitePoint', s.toneMappingState.filmicWhitePoint ?? 11.2);
   }
 
