@@ -3899,4 +3899,20 @@ describe('Renderer HDR output encoding contract', () => {
     renderer.setHDRHeadroom(600 / 203);
     expect(renderer.hasPendingStateChanges()).toBe(false);
   });
+
+  it('REN-ENC-010: a rotation or a flip asks for a redraw of a still image', () => {
+    initRendererWithMockGL(renderer);
+    renderer.renderImage(hdrImage());
+    for (const [rotation, flipH, flipV] of [
+      [90, false, false],
+      [90, true, false],
+      [90, true, true],
+    ] as const) {
+      renderer.setUserTransform(rotation, flipH, flipV);
+      expect(renderer.hasPendingStateChanges()).toBe(true);
+      renderer.renderImage(hdrImage());
+      renderer.setUserTransform(rotation, flipH, flipV);
+      expect(renderer.hasPendingStateChanges()).toBe(false);
+    }
+  });
 });

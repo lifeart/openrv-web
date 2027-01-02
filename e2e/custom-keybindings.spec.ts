@@ -1,18 +1,40 @@
 import { test, expect } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   loadVideoFile,
   waitForTestHelper,
+  waitForPlaybackState,
   getSessionState,
-  openKeyboardShortcutsDialog,
   openCustomKeyBindingsDialog,
 } from './fixtures';
 
 /**
  * Custom Keybindings Tests
  *
- * Tests for the custom keybindings dialog: opening, rebinding keys,
- * conflict detection, reset, persistence, and cancel behavior.
+ * Tests for the Custom Key Bindings dialog (ShortcutEditor): opening,
+ * rebinding keys, conflicts, reset, persistence, and cancelling.
+ * A new key is saved as soon as it is pressed; there is no Save button.
  */
+
+function editorDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Custom Key Bindings' });
+}
+
+/** The key button of an action, e.g. `playback.toggle`. */
+function keyButton(page: Page, action: string): Locator {
+  return editorDialog(page).locator(`.shortcut-row[data-action="${action}"] .shortcut-combo`);
+}
+
+async function openEditor(page: Page): Promise<void> {
+  await openCustomKeyBindingsDialog(page);
+  await expect(editorDialog(page)).toBeVisible();
+}
+
+async function rebind(page: Page, action: string, key: string): Promise<void> {
+  await keyButton(page, action).click();
+  await expect(keyButton(page, action)).toHaveText('Press key...');
+  await page.keyboard.press(key);
+}
 
 test.describe('Custom Keybindings', () => {
   test.beforeEach(async ({ page }) => {
@@ -23,294 +45,102 @@ test.describe('Custom Keybindings', () => {
   });
 
   test('CKB-001: open custom keybindings dialog via header menu', async ({ page }) => {
-    await openCustomKeyBindingsDialog(page);
+    await openEditor(page);
 
-    // The custom keybindings dialog should be visible
-    const dialog = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 3000 });
-
-    // Verify dialog has binding rows
-    const rows = dialog.locator('[data-testid="binding-row"]');
-    const count = await rows.count();
-    expect(count).toBeGreaterThan(0);
+    const rows = editorDialog(page).locator('.shortcut-row');
+    expect(await rows.count()).toBeGreaterThan(0);
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Space');
   });
 
   test('CKB-002: rebind an action to a new key', async ({ page }) => {
-    await openCustomKeyBindingsDialog(page);
+    await openEditor(page);
 
-    const dialog = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 3000 });
+    await rebind(page, 'playback.toggle', 'Shift+F8');
 
-    // Click the first binding row's rebind button
-    const firstRow = dialog.locator('[data-testid="binding-row"]').first();
-    const rebindButton = firstRow
-      .locator('[data-testid="rebind-button"], button:has-text("Rebind"), button:has-text("Edit")')
-      .first();
-    await rebindButton.click();
-    await page.waitForTimeout(200);
-
-    // A "press a key" prompt should appear
-    const prompt = page.locator('[data-testid="key-capture-prompt"], .key-capture-prompt');
-    await expect(prompt).toBeVisible({ timeout: 2000 });
-
-    // Press a new key combination
-    await page.keyboard.press('Shift+X');
-    await page.waitForTimeout(300);
-
-    // Confirm the binding was captured - the row should now show "Shift+X" or similar
-    const bindingText = await firstRow.locator('[data-testid="binding-key"], .binding-key').first().textContent();
-    expect(bindingText).toContain('Shift');
-    expect(bindingText).toContain('X');
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Shift+F8');
   });
 
   test('CKB-003: rebound key executes the correct action', async ({ page }) => {
-    await openCustomKeyBindingsDialog(page);
+    await openEditor(page);
+    await rebind(page, 'playback.toggle', 'Shift+F8');
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Shift+F8');
 
-    const dialog = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 3000 });
+    await page.keyboard.press('Escape');
+    await expect(editorDialog(page)).toBeHidden();
+    expect((await getSessionState(page)).isPlaying).toBe(false);
 
-    // Find the "Play/Pause" action row and rebind it
-    const playRow = dialog
-      .locator('[data-testid="binding-row"]')
-      .filter({ hasText: /Play|play/ })
-      .first();
-    const rebindButton = playRow
-      .locator('[data-testid="rebind-button"], button:has-text("Rebind"), button:has-text("Edit")')
-      .first();
-    await rebindButton.click();
-    await page.waitForTimeout(200);
-
-    // Bind to Shift+F8 (a key combo not used by any other action)
     await page.keyboard.press('Shift+F8');
-    await page.waitForTimeout(300);
+    await waitForPlaybackState(page, true);
 
-    // Save / close dialog
-    const saveButton = dialog
-      .locator('button:has-text("Save"), button:has-text("Apply"), button:has-text("Done")')
-      .first();
-    if (await saveButton.isVisible().catch(() => false)) {
-      await saveButton.click();
-      await page.waitForTimeout(200);
-    } else {
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
-    }
-
-    // Verify the app is not playing
-    let state = await getSessionState(page);
-    expect(state.isPlaying).toBe(false);
-
-    // Press the newly bound key
     await page.keyboard.press('Shift+F8');
-    await page.waitForTimeout(200);
-
-    // Verify playback toggled
-    state = await getSessionState(page);
-    expect(state.isPlaying).toBe(true);
-
-    // Press again to pause
-    await page.keyboard.press('Shift+F8');
-    await page.waitForTimeout(200);
-
-    state = await getSessionState(page);
-    expect(state.isPlaying).toBe(false);
+    await waitForPlaybackState(page, false);
   });
 
-  test('CKB-004: conflict detection when assigning duplicate key combo', async ({ page }) => {
-    await openCustomKeyBindingsDialog(page);
+  test('CKB-004: a key that is taken is given away only after a confirmation', async ({ page }) => {
+    await openEditor(page);
+    const confirm = page.getByRole('dialog', { name: 'Override shortcut?' });
 
-    const dialog = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 3000 });
+    // ArrowRight steps forward. Cancel keeps both keys as they were.
+    await rebind(page, 'playback.toggle', 'ArrowRight');
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Space');
 
-    // Get all binding rows
-    const rows = dialog.locator('[data-testid="binding-row"]');
-    const rowCount = await rows.count();
-    expect(rowCount).toBeGreaterThanOrEqual(2);
-
-    // Read the current key of the second action
-    const secondRowKey = await rows.nth(1).locator('[data-testid="binding-key"], .binding-key').first().textContent();
-
-    // Try to rebind the first action to the same key as the second action
-    const firstRebind = rows
-      .first()
-      .locator('[data-testid="rebind-button"], button:has-text("Rebind"), button:has-text("Edit")')
-      .first();
-    await firstRebind.click();
-    await page.waitForTimeout(200);
-
-    // Type the key that is already used by the second action (ArrowRight = Step Forward)
-    // The second action is "Step forward one frame" bound to ArrowRight,
-    // so pressing ArrowRight on the first row should trigger a conflict.
-    await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(300);
-
-    // A conflict warning should appear
-    const conflictWarning = page
-      .locator(
-        '[data-testid="binding-conflict-warning"], .conflict-warning, .binding-conflict, [role="alert"]:has-text("conflict"), [role="alert"]:has-text("already")',
-      )
-      .first();
-    const hasConflict = await conflictWarning.isVisible({ timeout: 2000 }).catch(() => false);
-    expect(hasConflict).toBe(true);
+    // Override moves the key.
+    const stepKey = await keyButton(page, 'playback.stepForward').textContent();
+    await rebind(page, 'playback.toggle', 'ArrowRight');
+    await confirm.getByRole('button', { name: 'Override' }).click();
+    await expect(keyButton(page, 'playback.toggle')).toHaveText(stepKey!);
+    await expect(keyButton(page, 'playback.stepForward')).not.toHaveText(stepKey!);
   });
 
   test('CKB-005: reset a single binding to its default', async ({ page }) => {
-    await openCustomKeyBindingsDialog(page);
+    await openEditor(page);
+    await rebind(page, 'playback.toggle', 'Shift+F12');
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Shift+F12');
 
-    const dialog = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 3000 });
+    await editorDialog(page).locator('.shortcut-row[data-action="playback.toggle"] .shortcut-reset').click();
 
-    // Get the first row's original key display
-    const firstRow = dialog.locator('[data-testid="binding-row"]').first();
-    const originalKey = await firstRow.locator('[data-testid="binding-key"], .binding-key').first().textContent();
-
-    // Rebind it to something else
-    const rebindButton = firstRow
-      .locator('[data-testid="rebind-button"], button:has-text("Rebind"), button:has-text("Edit")')
-      .first();
-    await rebindButton.click();
-    await page.waitForTimeout(200);
-    await page.keyboard.press('Shift+F12');
-    await page.waitForTimeout(300);
-
-    // Verify binding changed
-    const modifiedKey = await firstRow.locator('[data-testid="binding-key"], .binding-key').first().textContent();
-    expect(modifiedKey).not.toBe(originalKey);
-
-    // Click the reset button for this specific binding
-    const resetButton = firstRow
-      .locator('[data-testid="reset-binding-button"], button:has-text("Reset"), button[title*="Reset"]')
-      .first();
-    await resetButton.click();
-    await page.waitForTimeout(200);
-
-    // Verify the key was restored to the original
-    const restoredKey = await firstRow.locator('[data-testid="binding-key"], .binding-key').first().textContent();
-    expect(restoredKey).toBe(originalKey);
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Space');
   });
 
   test('CKB-006: reset all bindings to defaults', async ({ page }) => {
-    await openCustomKeyBindingsDialog(page);
+    await openEditor(page);
+    const stepKey = await keyButton(page, 'playback.stepForward').textContent();
+    await rebind(page, 'playback.toggle', 'Shift+F11');
+    await rebind(page, 'playback.stepForward', 'Shift+F10');
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Shift+F11');
+    await expect(keyButton(page, 'playback.stepForward')).toHaveText('Shift+F10');
 
-    const dialog = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 3000 });
+    await editorDialog(page).getByRole('button', { name: 'Reset All' }).click();
 
-    // Modify the first two bindings
-    for (let i = 0; i < 2; i++) {
-      const row = dialog.locator('[data-testid="binding-row"]').nth(i);
-      const rebindButton = row
-        .locator('[data-testid="rebind-button"], button:has-text("Rebind"), button:has-text("Edit")')
-        .first();
-      await rebindButton.click();
-      await page.waitForTimeout(200);
-      // Assign a unique unlikely key
-      await page.keyboard.press(i === 0 ? 'Shift+F11' : 'Shift+F10');
-      await page.waitForTimeout(300);
-    }
-
-    // Click "Reset All" button
-    const resetAllButton = dialog
-      .locator(
-        '[data-testid="reset-all-bindings-button"], button:has-text("Reset All"), button:has-text("Restore Defaults")',
-      )
-      .first();
-    await resetAllButton.click();
-    await page.waitForTimeout(300);
-
-    // If there is a confirmation dialog, accept it
-    const confirmButton = page
-      .locator('button:has-text("Confirm"), button:has-text("Yes"), button:has-text("OK")')
-      .first();
-    if (await confirmButton.isVisible({ timeout: 1000 }).catch(() => false)) {
-      await confirmButton.click();
-      await page.waitForTimeout(200);
-    }
-
-    // Verify that neither row shows the custom keys we assigned
-    for (let i = 0; i < 2; i++) {
-      const row = dialog.locator('[data-testid="binding-row"]').nth(i);
-      const keyText = await row.locator('[data-testid="binding-key"], .binding-key').first().textContent();
-      expect(keyText).not.toContain('F11');
-      expect(keyText).not.toContain('F10');
-    }
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Space');
+    await expect(keyButton(page, 'playback.stepForward')).toHaveText(stepKey!);
   });
 
   test('CKB-007: custom keybindings persist across page reload', async ({ page }) => {
-    await openCustomKeyBindingsDialog(page);
+    await openEditor(page);
+    await rebind(page, 'playback.toggle', 'Shift+F9');
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Shift+F9');
 
-    const dialog = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 3000 });
-
-    // Rebind the first action to Shift+F9
-    const firstRow = dialog.locator('[data-testid="binding-row"]').first();
-    const rebindButton = firstRow
-      .locator('[data-testid="rebind-button"], button:has-text("Rebind"), button:has-text("Edit")')
-      .first();
-    await rebindButton.click();
-    await page.waitForTimeout(200);
-    await page.keyboard.press('Shift+F9');
-    await page.waitForTimeout(300);
-
-    // Save and close
-    const saveButton = dialog
-      .locator('button:has-text("Save"), button:has-text("Apply"), button:has-text("Done")')
-      .first();
-    if (await saveButton.isVisible().catch(() => false)) {
-      await saveButton.click();
-      await page.waitForTimeout(200);
-    } else {
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
-    }
-
-    // Reload the page
     await page.reload();
     await page.waitForSelector('#app');
     await waitForTestHelper(page);
     await loadVideoFile(page);
 
-    // Re-open keybindings dialog
-    await openCustomKeyBindingsDialog(page);
-
-    const dialog2 = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog2).toBeVisible({ timeout: 3000 });
-
-    // Verify the first row still shows Shift+F9
-    const firstRow2 = dialog2.locator('[data-testid="binding-row"]').first();
-    const keyText = await firstRow2.locator('[data-testid="binding-key"], .binding-key').first().textContent();
-    expect(keyText).toContain('F9');
+    await openEditor(page);
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Shift+F9');
   });
 
-  test('CKB-008: cancel rebind dialog without saving changes', async ({ page }) => {
-    await openCustomKeyBindingsDialog(page);
+  test('CKB-008: Escape cancels the rebind, not the dialog', async ({ page }) => {
+    await openEditor(page);
+    await keyButton(page, 'playback.toggle').click();
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Press key...');
 
-    const dialog = page.locator('[data-testid="custom-keybindings-dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 3000 });
-
-    // Remember the original key for the first binding
-    const firstRow = dialog.locator('[data-testid="binding-row"]').first();
-    const originalKey = await firstRow.locator('[data-testid="binding-key"], .binding-key').first().textContent();
-
-    // Start rebinding
-    const rebindButton = firstRow
-      .locator('[data-testid="rebind-button"], button:has-text("Rebind"), button:has-text("Edit")')
-      .first();
-    await rebindButton.click();
-    await page.waitForTimeout(200);
-
-    // The key capture prompt should be visible
-    const prompt = page.locator('[data-testid="key-capture-prompt"], .key-capture-prompt');
-    await expect(prompt).toBeVisible({ timeout: 2000 });
-
-    // Cancel by pressing Escape instead of a new key
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
 
-    // The prompt should be dismissed
-    await expect(prompt).not.toBeVisible({ timeout: 2000 });
-
-    // The binding should remain unchanged
-    const currentKey = await firstRow.locator('[data-testid="binding-key"], .binding-key').first().textContent();
-    expect(currentKey).toBe(originalKey);
+    await expect(keyButton(page, 'playback.toggle')).toHaveText('Space');
+    await expect(editorDialog(page)).toBeVisible();
   });
 });

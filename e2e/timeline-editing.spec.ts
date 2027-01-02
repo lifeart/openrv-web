@@ -310,7 +310,7 @@ test.describe('Timeline Editor', () => {
       await page.waitForTimeout(500);
 
       // Timeline should be visible
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       await expect(timeline).toBeVisible();
     });
 
@@ -321,7 +321,7 @@ test.describe('Timeline Editor', () => {
       await page.waitForTimeout(500);
 
       // Look for timeline container (main timeline component uses timeline-container class)
-      const timeline = page.locator('.timeline-container, .timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
 
       // Timeline should exist
       await expect(timeline).toBeVisible();
@@ -338,7 +338,7 @@ test.describe('Timeline Editor', () => {
       const initialFrame = initialState.currentFrame;
 
       // Click on timeline at different position
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       const box = await timeline.boundingBox();
 
       if (box) {

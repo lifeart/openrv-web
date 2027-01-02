@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { loadVideoFile, waitForTestHelper, getViewerState, captureViewerScreenshot } from './fixtures';
+import {
+  loadVideoFile,
+  waitForTestHelper,
+  getViewerState,
+  captureViewerScreenshot,
+  toggleScopeByKey,
+} from './fixtures';
 
 /**
  * Histogram Clipping Indicators Tests
@@ -35,7 +41,7 @@ test.describe('Histogram Clipping Indicators', () => {
   test.describe('Clipping Statistics Display', () => {
     test('CLIP-001: highlight indicator shows clipped percentage', async ({ page }) => {
       // Open histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       // Verify histogram is visible
@@ -53,7 +59,7 @@ test.describe('Histogram Clipping Indicators', () => {
 
     test('CLIP-002: shadow indicator shows crushed percentage', async ({ page }) => {
       // Open histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       // Check that shadow indicator exists and shows a percentage
@@ -67,7 +73,7 @@ test.describe('Histogram Clipping Indicators', () => {
 
     test('CLIP-001b: clipping indicators update after exposure change', async ({ page }) => {
       // Open histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       // Get initial clipping values
@@ -106,7 +112,7 @@ test.describe('Histogram Clipping Indicators', () => {
   test.describe('Clipping Overlay Toggle', () => {
     test('CLIP-003: click toggles overlay on viewer', async ({ page }) => {
       // Open histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       // Verify initial state - overlay should be disabled
@@ -140,7 +146,7 @@ test.describe('Histogram Clipping Indicators', () => {
 
     test('CLIP-003b: clipping overlay has visual indicator when active', async ({ page }) => {
       // Open histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       const clippingIndicators = page.locator('[data-testid="histogram-clipping-indicators"]');
@@ -163,7 +169,7 @@ test.describe('Histogram Clipping Indicators', () => {
   test.describe('Overlay During Grading', () => {
     test('CLIP-004: overlay updates during grading', async ({ page }) => {
       // Open histogram and enable clipping overlay
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       const clippingIndicators = page.locator('[data-testid="histogram-clipping-indicators"]');
@@ -226,7 +232,7 @@ test.describe('Histogram Clipping Indicators', () => {
 
     test('CLIP-004b: overlay shows different colors for highlights vs shadows', async ({ page }) => {
       // Open histogram and enable clipping overlay
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       const clippingIndicators = page.locator('[data-testid="histogram-clipping-indicators"]');
@@ -281,7 +287,7 @@ test.describe('Histogram Clipping Indicators', () => {
   test.describe('Edge Cases', () => {
     test('CLIP-010: clipping overlay persists across frame changes', async ({ page }) => {
       // Open histogram and enable clipping overlay
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       const clippingIndicators = page.locator('[data-testid="histogram-clipping-indicators"]');
@@ -302,7 +308,7 @@ test.describe('Histogram Clipping Indicators', () => {
 
     test('CLIP-011: clipping overlay persists when histogram closed and reopened', async ({ page }) => {
       // Open histogram and enable clipping overlay
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       const clippingIndicators = page.locator('[data-testid="histogram-clipping-indicators"]');
@@ -313,7 +319,7 @@ test.describe('Histogram Clipping Indicators', () => {
       expect(state.clippingOverlayEnabled).toBe(true);
 
       // Close histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(200);
 
       // Overlay should remain active (persists independently of histogram visibility)
@@ -321,7 +327,7 @@ test.describe('Histogram Clipping Indicators', () => {
       expect(state.clippingOverlayEnabled).toBe(true);
 
       // Re-open histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       // Clipping indicators should still show overlay is active
@@ -338,7 +344,7 @@ test.describe('Histogram Clipping Indicators', () => {
 
     test('CLIP-012: clipping indicators show 0% when no clipping', async ({ page }) => {
       // Open histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(300);
 
       // Open color panel and set neutral exposure

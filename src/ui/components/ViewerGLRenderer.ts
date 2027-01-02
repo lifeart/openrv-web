@@ -998,6 +998,9 @@ export class ViewerGLRenderer {
     renderer.applyRenderState(state);
     PerfTrace.end('applyRenderState');
 
+    // Apply user rotation/flip via shader uniforms (replaces CSS transform)
+    this.applyUserTransformToRenderer();
+
     // Skip re-render if same image, same dimensions, and no state changes.
     // The canvas already shows the correct content from the last render.
     const sameImage = this._lastRenderedImage?.deref() === image;
@@ -1007,9 +1010,6 @@ export class ViewerGLRenderer {
       PerfTrace.count('hdr.renderSkipped');
       return true;
     }
-
-    // Apply user rotation/flip via shader uniforms (replaces CSS transform)
-    this.applyUserTransformToRenderer();
 
     // Render
     PerfTrace.begin('renderer.clear+render');

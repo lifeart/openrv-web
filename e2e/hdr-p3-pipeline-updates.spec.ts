@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { waitForTestHelper, loadVideoFile, loadExrFile, getViewerState, getPixelProbeState } from './fixtures';
+import {
+  waitForTestHelper,
+  loadVideoFile,
+  loadExrFile,
+  getViewerState,
+  getPixelProbeState,
+  toggleScopeByKey,
+} from './fixtures';
 
 /**
  * Phase 3: Comprehensive Pipeline Updates - E2E Integration Tests
@@ -78,7 +85,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
 
     test('HDR-P3-001: histogram displays in SDR mode by default', async ({ page }) => {
       // Toggle histogram on
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(200);
 
       const state = await getViewerState(page);
@@ -90,7 +97,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
     });
 
     test('HDR-P3-002: histogram canvas renders in SDR mode', async ({ page }) => {
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(200);
 
       const canvas = page.locator('.histogram-container canvas');
@@ -106,7 +113,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
     });
 
     test('HDR-P3-003: histogram mode cycling works in SDR mode', async ({ page }) => {
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(200);
 
       let state = await getViewerState(page);
@@ -127,7 +134,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
       test.skip(!hdrSupported, 'HDR not supported in this environment');
 
       // Enable histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(200);
 
       // Switch to HDR mode via tone mapping panel
@@ -161,7 +168,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
 
     test('HDR-P3-005: waveform displays in SDR mode by default', async ({ page }) => {
       // Toggle waveform on
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(200);
 
       const state = await getViewerState(page);
@@ -169,7 +176,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
     });
 
     test('HDR-P3-006: waveform canvas renders in SDR mode', async ({ page }) => {
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(200);
 
       const waveform = page.locator('.waveform-container');
@@ -180,7 +187,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
     });
 
     test('HDR-P3-007: waveform mode cycling works in SDR mode', async ({ page }) => {
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(200);
 
       let state = await getViewerState(page);
@@ -200,7 +207,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
       test.skip(!hdrSupported, 'HDR not supported in this environment');
 
       // Enable waveform
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(200);
 
       // Switch to HDR mode
@@ -348,7 +355,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
     });
 
     test('HDR-P3-017: histogram in SDR produces valid output after Phase 3 changes', async ({ page }) => {
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(200);
 
       const state = await getViewerState(page);
@@ -360,7 +367,7 @@ test.describe('Phase 3: Pipeline Updates', () => {
     });
 
     test('HDR-P3-018: waveform in SDR produces valid output after Phase 3 changes', async ({ page }) => {
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(200);
 
       const state = await getViewerState(page);

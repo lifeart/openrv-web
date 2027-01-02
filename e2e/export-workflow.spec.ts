@@ -755,18 +755,14 @@ test.describe('Project Save/Load', () => {
 
     await loadVideoFile(page);
 
-    // Look for save project button or use keyboard shortcut
-    const saveButton = page.locator('[data-testid="save-button"]');
-    // May exist in header or menu
+    await expect(page.getByRole('button', { name: 'Save project' })).toBeVisible();
   });
 
   test('PROJECT-002: should have open project option', async ({ page }) => {
     await page.goto('/');
     await page.waitForSelector('#app');
 
-    // Look for project open button
-    const openButton = page.locator('button[title*="Open"], button[title*="Project"]').first();
-    // May exist in header
+    await expect(page.getByRole('button', { name: 'Open project' })).toBeVisible();
   });
 });
 

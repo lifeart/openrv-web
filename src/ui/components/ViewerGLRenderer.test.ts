@@ -791,6 +791,49 @@ describe('ViewerGLRenderer', () => {
   });
 
   // =========================================================================
+  // Rotation and flip of a still HDR image
+  // =========================================================================
+  it('VGLR-035: a flip redraws a still image on the native HDR canvas', () => {
+    let flipped = false;
+    let pending = false;
+    const renderImage = vi.fn(() => {
+      pending = false;
+    });
+    const renderer = {
+      getHDROutputMode: vi.fn(() => 'hlg'),
+      applyRenderState: vi.fn(),
+      resize: vi.fn(),
+      clear: vi.fn(),
+      renderImage,
+      hasPendingStateChanges: vi.fn(() => pending),
+      setUserTransform: vi.fn((_rotation: number, flipH: boolean) => {
+        if (flipH !== flipped) pending = true;
+        flipped = flipH;
+      }),
+      setColorPrimaries: vi.fn(),
+      isOCIOWasmActive: vi.fn(() => false),
+      dispose: vi.fn(),
+    };
+    const transform = { rotation: 0, flipH: false, flipV: false };
+    const ctx = createMockContext();
+    (ctx.getTransformManager as ReturnType<typeof vi.fn>).mockReturnValue({ transform });
+    const glRenderer = new ViewerGLRenderer(ctx);
+    const internal = glRenderer as unknown as TestableViewerGLRenderer;
+    internal._glCanvas = document.createElement('canvas');
+    internal._glRenderer = renderer as unknown as Renderer;
+    vi.spyOn(glRenderer, 'buildRenderState').mockReturnValue(createDefaultRenderState());
+    const image = new IPImage({ width: 10, height: 10, channels: 4, dataType: 'float32' });
+
+    glRenderer.renderHDRWithWebGL(image, 100, 100);
+    glRenderer.renderHDRWithWebGL(image, 100, 100);
+    expect(renderImage).toHaveBeenCalledTimes(1);
+
+    transform.flipH = true;
+    glRenderer.renderHDRWithWebGL(image, 100, 100);
+    expect(renderImage).toHaveBeenCalledTimes(2);
+  });
+
+  // =========================================================================
   // WebGPU blit path — sync/async readback selection
   // =========================================================================
   describe('WebGPU blit path readback mode', () => {

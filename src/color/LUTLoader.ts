@@ -345,11 +345,22 @@ export function createLUTTexture(gl: WebGL2RenderingContext, lut: LUT3D): WebGLT
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
   // Upload data
-  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data);
+  const internalFormat = enableFloat32Filtering(gl) ? gl.RGB32F : gl.RGB16F;
+  gl.texImage3D(gl.TEXTURE_3D, 0, internalFormat, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data);
 
   gl.bindTexture(gl.TEXTURE_3D, null);
 
   return texture;
+}
+
+/**
+ * Whether the context can filter 32-bit float textures with LINEAR.
+ *
+ * Asking is what turns the extension on, for this context only. Without it a
+ * 32F texture with a LINEAR filter is incomplete and every lookup returns black.
+ */
+function enableFloat32Filtering(gl: WebGL2RenderingContext): boolean {
+  return gl.getExtension('OES_texture_float_linear') !== null;
 }
 
 /**
@@ -379,7 +390,8 @@ export function createLUT1DTexture(gl: WebGL2RenderingContext, lut: LUT1D): WebG
   }
 
   // Upload as size x 3 texture (width x height)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, lut.size, 3, 0, gl.RED, gl.FLOAT, reorganizedData);
+  const internalFormat = enableFloat32Filtering(gl) ? gl.R32F : gl.R16F;
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, lut.size, 3, 0, gl.RED, gl.FLOAT, reorganizedData);
 
   gl.bindTexture(gl.TEXTURE_2D, null);
 

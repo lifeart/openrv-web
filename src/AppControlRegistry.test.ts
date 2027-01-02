@@ -423,7 +423,14 @@ describe('AppControlRegistry', () => {
 
   describe('setupTabContents – panel toggle buttons in HeaderBar panels slot', () => {
     function createMockOverlay() {
-      return { on: vi.fn(() => vi.fn()), toggle: vi.fn(), enable: vi.fn(), disable: vi.fn() };
+      return {
+        on: vi.fn(() => vi.fn()),
+        toggle: vi.fn(),
+        enable: vi.fn(),
+        disable: vi.fn(),
+        getState: vi.fn(() => ({ enabled: false })),
+        getSettings: vi.fn(() => ({ show: false })),
+      };
     }
 
     function createSetupDeps() {

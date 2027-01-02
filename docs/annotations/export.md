@@ -79,11 +79,11 @@ The PDF is generated using the browser's built-in print dialog, so it can be sav
 
 ## Export with No Annotations
 
-When no annotations exist in the session, the annotation export menu items are hidden from the Export dropdown. They appear automatically once annotations are added, and are hidden again if all annotations are removed.
+When no annotations exist in the session, the annotation export menu items are hidden from the Export dropdown. Import stays available. The export items appear automatically once annotations are added, and are hidden again if all annotations are removed.
 
 ## Access from Export Menu
 
-Both export options appear in the Export dropdown menu in the header bar only when annotations exist in the session:
+The Annotations section of the Export dropdown menu in the header bar has these items. The two export items are shown only when the session has annotations:
 
 - **Export Annotations (JSON)** -- downloads JSON file
 - **Import Annotations (JSON)** -- imports annotations from a previously exported JSON file

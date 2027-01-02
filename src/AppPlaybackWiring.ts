@@ -162,6 +162,7 @@ export function wirePlaybackControls(ctx: AppWiringContext, deps: PlaybackWiring
 
   // Export control (from HeaderBar) -> viewer
   const exportControl = headerBar.getExportControl();
+  exportControl.setAnnotationCountSource(() => ctx.paintEngine.getAnnotatedFrames().size);
   subs.add(
     exportControl.on('exportRequested', ({ format, includeAnnotations, quality }) => {
       viewer.exportFrame(format, includeAnnotations, quality).catch((err: unknown) => {

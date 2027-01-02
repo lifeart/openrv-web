@@ -235,6 +235,8 @@ export interface SessionState {
 
 export interface ViewerState {
   zoom: number;
+  /** Screen pixels per image pixel: 1 is 100% in the zoom menu. */
+  pixelRatio: number;
   panX: number;
   panY: number;
   wipeMode: 'off' | 'horizontal' | 'vertical' | 'quad' | 'splitscreen-h' | 'splitscreen-v';
@@ -715,6 +717,7 @@ export function exposeForTesting(app: App): void {
       const exrLayerState = channelSelect?.getEXRLayerState?.() ?? {};
       return {
         zoom,
+        pixelRatio: viewer?.getPixelRatio?.() ?? 1,
         panX: pan.x ?? 0,
         panY: pan.y ?? 0,
         wipeMode: wipeState.mode ?? 'off',

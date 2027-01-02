@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loadVideoFile, getViewerState, waitForTestHelper } from './fixtures';
+import { loadVideoFile, getViewerState, waitForTestHelper, toggleScopeByKey } from './fixtures';
 
 /**
  * Waveform Monitor Feature Tests
@@ -25,13 +25,13 @@ test.describe('Waveform Display', () => {
     let state = await getViewerState(page);
     expect(state.waveformVisible).toBe(false);
 
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
 
     state = await getViewerState(page);
     expect(state.waveformVisible).toBe(true);
 
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
 
     state = await getViewerState(page);
@@ -39,7 +39,7 @@ test.describe('Waveform Display', () => {
   });
 
   test('WF-E003: waveform container is visible when shown', async ({ page }) => {
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
 
     const waveform = page.locator('.waveform-container');
@@ -47,7 +47,7 @@ test.describe('Waveform Display', () => {
   });
 
   test('WF-E004: waveform has canvas element', async ({ page }) => {
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
 
     const canvas = page.locator('.waveform-container canvas');
@@ -88,7 +88,7 @@ test.describe('Waveform Modes', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
   });
 
@@ -159,7 +159,7 @@ test.describe('YCbCr Waveform Mode', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
   });
 
@@ -211,7 +211,7 @@ test.describe('Waveform Closing', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
   });
 
@@ -237,7 +237,7 @@ test.describe('Waveform Internal Button Controls', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
   });
 
@@ -335,7 +335,7 @@ test.describe('Waveform State Persistence', () => {
   });
 
   test('WF-E040: waveform visibility persists when changing frames', async ({ page }) => {
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
 
     let state = await getViewerState(page);
@@ -356,7 +356,7 @@ test.describe('Waveform State Persistence', () => {
   });
 
   test('WF-E041: waveform mode persists when changing frames', async ({ page }) => {
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
 
     // Change to parade mode using direct method call
@@ -377,7 +377,7 @@ test.describe('Waveform State Persistence', () => {
   });
 
   test('WF-E042: waveform visibility persists when changing tabs', async ({ page }) => {
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
 
     let state = await getViewerState(page);
@@ -406,7 +406,7 @@ test.describe('RGB Overlay Waveform Controls', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show waveform and switch to RGB mode
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
     // Cycle to RGB mode
     await page.evaluate(() => {

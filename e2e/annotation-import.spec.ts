@@ -86,19 +86,11 @@ test.describe('Annotation Import', () => {
   });
 
   test.describe('Import Menu Presence', () => {
-    test('ANN-IMP-E001: should have export menu with annotation export options', async ({ page }) => {
-      // Verify the export button and annotation-related menu items exist.
-      // The import flow is accessed programmatically via parseAnnotationsJSON/applyAnnotationsJSON,
-      // but we verify the export menu is present as the complementary UI.
+    test('ANN-IMP-E001: import is in the export menu of a session without annotations', async ({ page }) => {
       const exportButton = page.locator('button[title*="Export"], button:has-text("Export")').first();
       await exportButton.click();
-      await page.waitForTimeout(300);
 
-      const jsonOption = page.locator('text="Export Annotations (JSON)"').first();
-      const jsonVisible = await jsonOption.isVisible().catch(() => false);
-
-      // The annotation JSON export option should be present
-      expect(jsonVisible).toBeTruthy();
+      await expect(page.getByRole('menuitem', { name: 'Import Annotations (JSON)' })).toBeVisible();
     });
   });
 

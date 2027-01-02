@@ -268,6 +268,28 @@ describe('WebGLLUTProcessor', () => {
       expect(result).toBe(imageData);
     });
 
+    it('WLUT-020: asks for a redraw once a LUT that came before the shader can be applied', () => {
+      vi.useFakeTimers();
+      let compiled = false;
+      const status = (_object: unknown, pname: number) => (pname === 0x91b1 ? compiled : true);
+      mockGl.getShaderParameter.mockImplementation(status);
+      mockGl.getProgramParameter.mockImplementation(status);
+      const processor = new WebGLLUTProcessor();
+      const onReady = vi.fn();
+      processor.onReady = onReady;
+      processor.setLUT(createMockLUT());
+
+      processor.applyToCanvas({} as CanvasRenderingContext2D, 4, 4);
+      vi.advanceTimersByTime(1000);
+      expect(onReady).not.toHaveBeenCalled();
+      compiled = true;
+      vi.advanceTimersByTime(1000);
+      expect(onReady).toHaveBeenCalledTimes(1);
+
+      processor.dispose();
+      vi.useRealTimers();
+    });
+
     it('WLUT-019: applyFloat() returns original data when shader not ready', () => {
       const COMPLETION_STATUS_KHR = 0x91b1;
       mockGl.getShaderParameter.mockImplementation((_shader: unknown, pname: number) => {

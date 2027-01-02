@@ -91,6 +91,22 @@ describe('SessionSerializer', () => {
       expect(loaded.version).toBe(SESSION_STATE_VERSION);
     });
 
+    it('SER-016: fills in values that a hand-made or older project leaves out', async () => {
+      const partial = { version: 1, media: [], playback: {}, cdl: { slope: { r: 2 } }, color: { exposure: 1 } };
+      const file = new File([JSON.stringify(partial)], 'test.orvproject');
+
+      const loaded = await SessionSerializer.loadFromFile(file);
+
+      expect(loaded.cdl).toEqual({
+        slope: { r: 2, g: 1, b: 1 },
+        offset: { r: 0, g: 0, b: 0 },
+        power: { r: 1, g: 1, b: 1 },
+        saturation: 1,
+      });
+      expect(loaded.color.exposure).toBe(1);
+      expect(loaded.color.gamma).toBe(1);
+    });
+
     it('SER-004: throws error for invalid JSON', async () => {
       const file = new File(['not valid json'], 'test.orvproject');
 

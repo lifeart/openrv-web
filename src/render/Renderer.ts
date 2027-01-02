@@ -115,9 +115,10 @@ export class Renderer implements RendererBackend {
 
   // HDR output mode (not part of shader state — controls drawingBufferColorSpace)
   private hdrOutputMode: 'sdr' | 'hlg' | 'pq' | 'extended' = 'sdr';
-  // Set when the output mode or headroom changes. Neither goes through the
-  // ShaderStateManager dirty flags, so without this a still image would keep
-  // the frame encoded for the previous mode (e.g. HLG pixels in a PQ buffer).
+  // Set when the output mode, the headroom or the user rotation/flip changes.
+  // None of them goes through the ShaderStateManager dirty flags, so without
+  // this a still image would keep the previous frame (e.g. HLG pixels in a PQ
+  // buffer, or the picture before the flip).
   private outputConfigChanged = false;
 
   // Whether a half-float (RGBA16F) drawing buffer is active via drawingBufferStorage
@@ -678,7 +679,8 @@ export class Renderer implements RendererBackend {
     // or the encoding a readback caller asked for.
     const outputEncoding = this._readbackEncoding ?? outputEncodingForHDRMode(this.hdrOutputMode);
     this.displayShader.setUniformInt('u_outputEncoding', outputEncoding);
-    this._lastOutputEncodingCode = outputEncoding;
+    // A scope readback is not what the viewer shows.
+    if (!this._scopeAnalysis) this._lastOutputEncodingCode = outputEncoding;
     this.displayShader.setUniformInt('u_scopeAnalysis', this._scopeAnalysis ? 1 : 0);
     this.displayShader.setUniformInt('u_displayReferred', 0);
 
@@ -1342,6 +1344,9 @@ export class Renderer implements RendererBackend {
    * Combined with video rotation metadata in the vertex shader.
    */
   setUserTransform(rotation: number, flipH: boolean, flipV: boolean): void {
+    if (rotation !== this._userRotation || flipH !== this._userFlipH || flipV !== this._userFlipV) {
+      this.outputConfigChanged = true;
+    }
     this._userRotation = rotation;
     this._userFlipH = flipH;
     this._userFlipV = flipV;
@@ -1557,8 +1562,8 @@ export class Renderer implements RendererBackend {
   }
 
   /**
-   * Returns the last `u_outputEncoding` code bound during a render call
-   * (`OUTPUT_ENCODING_*` in RenderConfig).
+   * Returns the last `u_outputEncoding` code bound during a render call other
+   * than a scope readback (`OUTPUT_ENCODING_*` in RenderConfig).
    *
    * @internal Test-only. Not part of the public API.
    */

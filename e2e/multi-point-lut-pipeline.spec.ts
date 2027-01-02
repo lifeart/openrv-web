@@ -5,6 +5,7 @@ import {
   waitForTestHelper,
   captureViewerScreenshot,
   captureViewerScreenshotClean,
+  captureChangedViewer,
   imagesAreDifferent,
   imagesLookDifferent,
 } from './fixtures';
@@ -72,6 +73,11 @@ async function openLUTPipelinePanel(page: import('@playwright/test').Page): Prom
     await page.keyboard.press('Shift+l');
   }
   await expect(panel).toBeVisible();
+  // The pre-cache stage is folded away under "Advanced"
+  const advanced = page.locator('[data-testid="lut-precache-advanced"]');
+  if (!(await advanced.evaluate((el) => (el as HTMLDetailsElement).open))) {
+    await advanced.locator('summary').click();
+  }
 }
 
 /** Load a LUT into a specific stage */
@@ -229,8 +235,7 @@ test.describe('Multi-Point LUT Pipeline', () => {
       const state = await getLUTPipelineState(page);
       expect(state.look.hasLUT).toBe(true);
 
-      const screenshotAfter = await captureViewerScreenshot(page);
-      expect(imagesAreDifferent(screenshotBefore, screenshotAfter)).toBe(true);
+      await captureChangedViewer(page, screenshotBefore);
     });
 
     test('MLUT-E021: Look LUT bypass toggle disables stage', async ({ page }) => {
@@ -337,20 +342,15 @@ test.describe('Multi-Point LUT Pipeline', () => {
 
       // Load into all three GPU stages, waiting for render after each
       await loadLUTIntoStage(page, 'file', SAMPLE_LUT_WARM);
-      await page.waitForTimeout(300);
-      const screenshotOneStage = await captureViewerScreenshot(page);
+      const screenshotOneStage = await captureChangedViewer(page, screenshotOriginal);
 
       await loadLUTIntoStage(page, 'look', SAMPLE_LUT_WARM);
-      await page.waitForTimeout(300);
-      const screenshotTwoStages = await captureViewerScreenshot(page);
+      await captureChangedViewer(page, screenshotOneStage);
 
       await loadLUTIntoStage(page, 'display', SAMPLE_LUT_WARM);
       await page.waitForTimeout(300);
       const screenshotThreeStages = await captureViewerScreenshot(page);
 
-      // Each stage should change the image from the original
-      expect(imagesAreDifferent(screenshotOriginal, screenshotOneStage)).toBe(true);
-      expect(imagesAreDifferent(screenshotOneStage, screenshotTwoStages)).toBe(true);
       // The third warm LUT may saturate clamped channels, so verify all three
       // stages combined still differ from both the original and single-stage result
       expect(imagesAreDifferent(screenshotOriginal, screenshotThreeStages)).toBe(true);

@@ -48,6 +48,9 @@ export class ShaderProgram {
    */
   private parallelCompile: boolean;
 
+  /** Timer of `onceReady()` while it waits for the compilation. */
+  private readyTimer: ReturnType<typeof setTimeout> | null = null;
+
   /**
    * Create a ShaderProgram.
    *
@@ -233,6 +236,32 @@ export class ShaderProgram {
     });
   }
 
+  /**
+   * Call back once when a program that is still compiling becomes usable.
+   *
+   * For a caller that has to skip its work because the program is not ready and
+   * would otherwise never be asked again. Calls made while one is waiting, or
+   * when the program is ready already, do nothing.
+   */
+  onceReady(callback: () => void): void {
+    if (this._ready || this.readyTimer !== null) return;
+
+    const poll = () => {
+      this.readyTimer = null;
+      try {
+        if (!this.isReady()) {
+          this.readyTimer = setTimeout(poll, COMPILE_POLL_INTERVAL_MS);
+          return;
+        }
+      } catch (e) {
+        log.error('Shader compilation failed:', e);
+        return;
+      }
+      callback();
+    };
+    this.readyTimer = setTimeout(poll, COMPILE_POLL_INTERVAL_MS);
+  }
+
   use(): void {
     this.gl.useProgram(this.program);
   }
@@ -387,6 +416,10 @@ export class ShaderProgram {
 
   dispose(): void {
     const gl = this.gl;
+    if (this.readyTimer !== null) {
+      clearTimeout(this.readyTimer);
+      this.readyTimer = null;
+    }
     // Clean up any shaders that were kept alive for parallel compilation
     if (this.vertShader) {
       gl.deleteShader(this.vertShader);

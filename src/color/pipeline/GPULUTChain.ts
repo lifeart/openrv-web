@@ -155,6 +155,9 @@ function createDefaultStageState(): StageState {
 }
 
 export class GPULUTChain {
+  /** Called when the shader is ready after `applyToCanvas()` had to leave a picture without its LUTs. */
+  onReady: (() => void) | null = null;
+
   private gl: WebGL2RenderingContext;
   private shaderProgram: ShaderProgram | null = null;
   private parallelCompileExt: object | null = null;
@@ -502,7 +505,12 @@ export class GPULUTChain {
    * Reads pixels, processes through GPU, writes back.
    */
   applyToCanvas(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    if (!this.isInitialized || !this.isReady() || !this.hasAnyLUT()) return;
+    if (!this.isInitialized || !this.hasAnyLUT()) return;
+    if (!this.isReady()) {
+      // The picture goes out without the LUTs: have it drawn again when they can be applied
+      this.shaderProgram?.onceReady(() => this.onReady?.());
+      return;
+    }
 
     const gl = this.gl;
     const canvas = gl.canvas as HTMLCanvasElement;

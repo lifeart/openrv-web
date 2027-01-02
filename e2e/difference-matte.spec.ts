@@ -5,6 +5,7 @@ import {
   getViewerState,
   captureViewerScreenshot,
   imagesAreDifferent,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -283,7 +284,7 @@ test.describe('Difference Matte', () => {
       expect(state.differenceMatteEnabled).toBe(true);
 
       // Toggle histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(100);
 
       // Difference matte should still be enabled
@@ -291,7 +292,7 @@ test.describe('Difference Matte', () => {
       expect(state.differenceMatteEnabled).toBe(true);
 
       // Toggle histogram off
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(100);
 
       state = await getViewerState(page);
