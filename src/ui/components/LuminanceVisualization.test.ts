@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { LuminanceVisualization, DEFAULT_LUMINANCE_VIS_STATE } from './LuminanceVisualization';
+import { LuminanceVisualization, DEFAULT_LUMINANCE_VIS_STATE, findLog2Range } from './LuminanceVisualization';
 import { FalseColor } from './FalseColor';
 
 // Helper to create test ImageData
@@ -144,14 +144,14 @@ describe('LuminanceVisualization', () => {
       expect(lumVis.getMode()).toBe('false-color');
     });
 
-    it('LV-U015: cycleMode wraps Contour -> Off', () => {
-      lumVis.setMode('contour');
+    it('LV-U015: cycleMode wraps Log2 -> Off', () => {
+      lumVis.setMode('log2');
       lumVis.cycleMode();
       expect(lumVis.getMode()).toBe('off');
     });
 
     it('LV-U016: cycleMode full cycle', () => {
-      const modes = ['false-color', 'hsv', 'random-color', 'contour', 'off'] as const;
+      const modes = ['false-color', 'hsv', 'random-color', 'contour', 'log2', 'off'] as const;
       for (const expected of modes) {
         lumVis.cycleMode();
         expect(lumVis.getMode()).toBe(expected);
@@ -310,6 +310,64 @@ describe('LuminanceVisualization', () => {
       const color2 = `${img2.data[0]},${img2.data[1]},${img2.data[2]}`;
       expect(color1).not.toBe(color2);
     });
+  });
+
+  describe('log2 view', () => {
+    const grey = (...values: number[]) => Float32Array.from(values.flatMap((v) => [v, v, v, 1]));
+
+    it('LV-U080: each stop gets the same step, outside the range is black or white', () => {
+      lumVis.setMode('log2');
+      lumVis.setLog2Range(-4, 0);
+      // sRGB codes of 1, 1/4, 1/16 and 0
+      const img = new ImageData(new Uint8ClampedArray([1, 0.25, 0.0625, 0].flatMap((v) => codes(v))), 4, 1);
+      lumVis.apply(img);
+      const got = [0, 4, 8, 12].map((i) => img.data[i]!);
+      expect(got[0]).toBe(255);
+      expect(Math.abs(got[1]! - 127.5)).toBeLessThanOrEqual(3);
+      expect(got[2]).toBeLessThanOrEqual(3);
+      expect(got[3]).toBe(0);
+      expect(img.data[3]).toBe(255);
+    });
+
+    it('LV-U081: the limits stay in range and at least one stop apart', () => {
+      lumVis.setLog2Range(-100, 100);
+      expect(lumVis.getState()).toMatchObject({ log2Min: -24, log2Max: 16 });
+      lumVis.setLog2Range(-24, 2);
+      lumVis.setLog2Range(5, 2);
+      expect(lumVis.getState()).toMatchObject({ log2Min: 5, log2Max: 6 });
+      lumVis.setLog2Range(5, 0);
+      expect(lumVis.getState()).toMatchObject({ log2Min: -1, log2Max: 0 });
+      lumVis.setLog2Range(16, 0);
+      expect(lumVis.getState()).toMatchObject({ log2Min: 15, log2Max: 16 });
+    });
+
+    it('LV-U082: the fitted range covers the image', () => {
+      expect(findLog2Range(grey(0.25, 1, 64))).toEqual([-2, 6]);
+    });
+
+    it('LV-U083: a few extreme, zero and invalid values do not widen the range', () => {
+      const values = new Array<number>(5000).fill(1).concat(new Array<number>(5000).fill(8));
+      values[0] = 60000;
+      values[1] = 1e-7;
+      values.push(0, -5, NaN, Infinity);
+      const [min, max] = findLog2Range(grey(...values)) ?? [NaN, NaN];
+      expect(min).toBe(0);
+      expect(max).toBeCloseTo(3, 1);
+    });
+
+    it('LV-U084: 8-bit pixels are measured in linear light, alpha is ignored', () => {
+      const [min, max] = findLog2Range(new Uint8ClampedArray([...codes(1), ...codes(0.25)])) ?? [NaN, NaN];
+      expect(min).toBeCloseTo(-2, 1);
+      expect(max).toBeCloseTo(0, 1);
+      expect(findLog2Range(new Uint8ClampedArray([0, 0, 0, 255]))).toBeNull();
+    });
+
+    /** RGBA sRGB codes of a linear grey */
+    function codes(linear: number): number[] {
+      const v = linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
+      const code = Math.round(v * 255);
+      return [code, code, code, 255];
+    }
   });
 
   describe('contour visualization', () => {

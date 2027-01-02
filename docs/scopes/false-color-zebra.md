@@ -118,6 +118,16 @@ Scopes measure the image without the marks. An exported picture of the graded vi
 
 The luminance heatmap provides an alternative visualization that maps pixel luminance to a continuous color gradient. Unlike false color (which uses discrete color bands), the heatmap uses a smooth gradient for finer granularity.
 
+## Log2 View
+
+An HDR image holds more range than a screen can show. Exposure lets you look at the shadows or at the highlights, and tone mapping changes the values to fit. The log2 view shows everything at once: each stop (a doubling of light) takes the same step between black and white. Use it to see noise in deep shadows, detail inside a light source, or banding.
+
+Choose **Log2** in the **Lum Vis** menu of the QC tab, or press `Shift+Alt+V` until the badge on the image says "Log2". Two sliders set what is shown as black and as white, in stops from the value 1.0: `-10` is 1/1024, `+4` is 16.
+
+The range is fitted to the image when the view is first turned on: 0.5% of the values may be darker than black and 0.1% brighter than white. **Fit to image** does it again, for example after opening another file.
+
+The colors look pale because each channel is shown on the log scale. The view shows the image after grading and before tone mapping. Scopes are not affected. An exported picture of the graded view includes it, like false color, so turn it off before exporting. The opt-in WebGPU backend does not draw it.
+
 ## Clipping Indicators
 
 Separate from false color and zebra, the clipping overlay highlights pixels at absolute extremes:

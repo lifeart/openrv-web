@@ -5,6 +5,7 @@
  * - HSV Visualization: Maps luminance to HSV color wheel for perceptual analysis
  * - Random Colorization: Assigns distinct random colors to luminance bands
  * - Contour Visualization: Renders iso-luminance contour lines
+ * - Log2: Shows every stop of a chosen range with the same step in brightness
  * - False Color: Delegates to existing FalseColor component
  *
  * Rec. 709 luminance coefficients: R=0.2126, G=0.7152, B=0.0722
@@ -15,7 +16,7 @@ import { type FalseColor } from './FalseColor';
 import { clamp } from '../../utils/math';
 import { luminanceRec709 } from '../../color/ColorProcessingFacade';
 
-export type LuminanceVisMode = 'off' | 'false-color' | 'hsv' | 'random-color' | 'contour';
+export type LuminanceVisMode = 'off' | 'false-color' | 'hsv' | 'random-color' | 'contour' | 'log2';
 
 export interface LuminanceVisState {
   mode: LuminanceVisMode;
@@ -25,6 +26,8 @@ export interface LuminanceVisState {
   contourLevels: number; // 2-50, default 10
   contourDesaturate: boolean; // default true
   contourLineColor: [number, number, number]; // RGB, default [255, 255, 255]
+  log2Min: number; // log2 of the value shown as black, default -10
+  log2Max: number; // log2 of the value shown as white, default 4
 }
 
 export interface LuminanceVisEvents extends EventMap {
@@ -40,10 +43,62 @@ export const DEFAULT_LUMINANCE_VIS_STATE: LuminanceVisState = {
   contourLevels: 10,
   contourDesaturate: true,
   contourLineColor: [255, 255, 255],
+  log2Min: -10,
+  log2Max: 4,
 };
 
+/** Limits of the log2 view: the smallest half-float value and its largest one. */
+export const LOG2_VIEW_LIMITS = { min: -24, max: 16 };
+
+/** The range of the log2 view is at least this many stops wide. */
+const LOG2_MIN_WIDTH = 1;
+
+/** Linear light of each 8-bit sRGB code. */
+const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, code) => {
+  const x = code / 255;
+  return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+});
+
+/**
+ * Range for the log2 view that fits an image: 0.5% of its color values are
+ * darker and 0.1% are brighter. Zero, negative and invalid values do not count.
+ *
+ * @param pixels RGBA, linear light as floats or 8-bit sRGB codes
+ * @returns log2 of the limits, or null when the image has no positive values
+ */
+export function findLog2Range(pixels: Float32Array | Uint8ClampedArray): [number, number] | null {
+  const BINS_PER_STOP = 32;
+  const { min, max } = LOG2_VIEW_LIMITS;
+  const bins = new Uint32Array((max - min) * BINS_PER_STOP);
+  const isLinear = pixels instanceof Float32Array;
+  let total = 0;
+  for (let i = 0; i < pixels.length; i++) {
+    if (i % 4 === 3) continue;
+    const stored = pixels[i] ?? 0;
+    const value = isLinear ? stored : (SRGB_TO_LINEAR[stored] ?? 0);
+    if (!(value > 0) || value === Infinity) continue;
+    const bin = Math.floor((Math.log2(value) - min) * BINS_PER_STOP);
+    const at = clamp(bin, 0, bins.length - 1);
+    bins[at] = (bins[at] ?? 0) + 1;
+    total++;
+  }
+  if (total === 0) return null;
+
+  /** Edge of the first bin, counted from one end, at which `share` of the values is passed. */
+  const passed = (share: number, fromTop: boolean): number => {
+    let seen = 0;
+    for (let n = 0; n < bins.length; n++) {
+      seen += bins[fromTop ? bins.length - 1 - n : n] ?? 0;
+      if (seen > total * share) return fromTop ? max - n / BINS_PER_STOP : min + n / BINS_PER_STOP;
+    }
+    return fromTop ? min : max;
+  };
+  const roundToTenth = (stops: number): number => Math.round(stops * 10) / 10; // as the sliders step
+  return [roundToTenth(passed(0.005, false)), roundToTenth(passed(0.001, true))];
+}
+
 // Mode cycle order
-const MODE_CYCLE: LuminanceVisMode[] = ['off', 'false-color', 'hsv', 'random-color', 'contour'];
+const MODE_CYCLE: LuminanceVisMode[] = ['off', 'false-color', 'hsv', 'random-color', 'contour', 'log2'];
 
 /**
  * Convert HSV to RGB.
@@ -246,6 +301,27 @@ export class LuminanceVisualization extends EventEmitter<LuminanceVisEvents> {
     this.emit('stateChanged', this.getState());
   }
 
+  // --- Log2 settings ---
+
+  /**
+   * Set the values shown as black and white, as log2 (0 is the value 1, 1 is 2, -1 is 0.5).
+   * The range stays at least one stop wide: the limit that was not changed gives way.
+   */
+  setLog2Range(min: number, max: number): void {
+    const limits = LOG2_VIEW_LIMITS;
+    const maxChanged = max !== this.state.log2Max;
+    let newMin = clamp(min, limits.min, limits.max - LOG2_MIN_WIDTH);
+    let newMax = clamp(max, limits.min + LOG2_MIN_WIDTH, limits.max);
+    if (newMax - newMin < LOG2_MIN_WIDTH) {
+      if (maxChanged) newMin = newMax - LOG2_MIN_WIDTH;
+      else newMax = newMin + LOG2_MIN_WIDTH;
+    }
+    if (newMin === this.state.log2Min && newMax === this.state.log2Max) return;
+    this.state.log2Min = newMin;
+    this.state.log2Max = newMax;
+    this.emit('stateChanged', this.getState());
+  }
+
   // --- Apply visualization ---
 
   apply(imageData: ImageData): void {
@@ -263,6 +339,9 @@ export class LuminanceVisualization extends EventEmitter<LuminanceVisEvents> {
         return;
       case 'contour':
         this.applyContour(imageData);
+        return;
+      case 'log2':
+        this.applyLog2(imageData);
         return;
     }
   }
@@ -347,6 +426,19 @@ export class LuminanceVisualization extends EventEmitter<LuminanceVisEvents> {
           data[idx + 2] = lineColor[2];
         }
       }
+    }
+  }
+
+  /** 8-bit version of the log2 view: the values are sRGB codes, so they are linearized first. */
+  private applyLog2(imageData: ImageData): void {
+    const { data } = imageData;
+    const { log2Min, log2Max } = this.state;
+    const lut = new Uint8ClampedArray(256);
+    for (let code = 1; code < 256; code++) {
+      lut[code] = ((Math.log2(SRGB_TO_LINEAR[code] ?? 1) - log2Min) / (log2Max - log2Min)) * 255;
+    }
+    for (let i = 0; i < data.length; i++) {
+      if (i % 4 !== 3) data[i] = lut[data[i] ?? 0] ?? 0;
     }
   }
 

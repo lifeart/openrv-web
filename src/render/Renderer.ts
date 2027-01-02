@@ -680,6 +680,7 @@ export class Renderer implements RendererBackend {
     this.displayShader.setUniformInt('u_outputEncoding', outputEncoding);
     this._lastOutputEncodingCode = outputEncoding;
     this.displayShader.setUniformInt('u_scopeAnalysis', this._scopeAnalysis ? 1 : 0);
+    this.displayShader.setUniformInt('u_displayReferred', 0);
 
     // Set HDR headroom for tone mapping (1.0 for SDR, >1.0 for HDR displays)
     this.displayShader.setUniform('u_hdrHeadroom', this.hdrOutputMode === 'sdr' ? 1.0 : this.hdrHeadroom);
@@ -2958,6 +2959,7 @@ export class Renderer implements RendererBackend {
     this.displayShader.setUniformInt('u_outputEncoding', sdrOutputEncoding);
     this._lastOutputEncodingCode = sdrOutputEncoding;
     this.displayShader.setUniformInt('u_scopeAnalysis', 0);
+    this.displayShader.setUniformInt('u_displayReferred', rec2100Buffer ? 0 : 1);
     this.displayShader.setUniformInt('u_inputTransfer', sdrInputTransfer);
     this._lastInputTransferCode = sdrInputTransfer;
     if (rec2100Buffer) {

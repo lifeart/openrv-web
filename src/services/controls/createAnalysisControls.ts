@@ -46,7 +46,12 @@ export function createAnalysisControls(deps: AnalysisControlDeps): AnalysisContr
   const scopesControl = new ScopesControl();
   const safeAreasControl = new SafeAreasControl(viewer.getSafeAreasOverlay());
   const falseColorControl = new FalseColorControl(viewer.getFalseColor());
-  const luminanceVisControl = new LuminanceVisualizationControl(viewer.getLuminanceVisualization());
+  const luminanceVisControl = new LuminanceVisualizationControl(viewer.getLuminanceVisualization(), () => {
+    const scope = viewer.getScopeImageData();
+    if (!scope) return null;
+    // Without float data the pixels may come from the screen, where the view itself shows
+    return scope.floatData ?? viewer.getSourceImageData()?.data ?? null;
+  });
   const toneMappingControl = new ToneMappingControl(displayCapabilities);
   const zebraControl = new ZebraControl(viewer.getZebraStripes());
   const hslQualifierControl = new HSLQualifierControl(viewer.getHSLQualifier());

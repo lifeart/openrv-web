@@ -298,4 +298,80 @@ describe('LuminanceVisualizationControl', () => {
       expect(dropdown.getAttribute('aria-label')).toBe('Luminance Visualization Settings');
     });
   });
+
+  describe('log2 view', () => {
+    const pixels = Float32Array.from([0.25, 0.25, 0.25, 1, 16, 16, 16, 1]);
+    const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLInputElement;
+    const open = (getPixels: () => Float32Array | null) => {
+      control.dispose();
+      control = new LuminanceVisualizationControl(lumVis, getPixels);
+      (control.render().querySelector('[data-testid="luminance-vis-selector"]') as HTMLElement).click();
+    };
+    const range = () => [lumVis.getState().log2Min, lumVis.getState().log2Max];
+
+    it('LVC-L01: fits the range to the image the first time only', () => {
+      const getPixels = vi.fn(() => pixels);
+      open(getPixels);
+      lumVis.setMode('log2');
+      expect(range()).toEqual([-2, 4]);
+      expect(q('log2-black-label').textContent).toBe('Black -2.0');
+      expect(q('log2-white-label').textContent).toBe('White +4.0');
+
+      lumVis.setLog2Range(-6, 2);
+      lumVis.setMode('off');
+      lumVis.setMode('log2');
+      expect(range()).toEqual([-6, 2]);
+
+      q('log2-fit-btn').click();
+      expect(range()).toEqual([-2, 4]);
+    });
+
+    it('LVC-L02: sliders set the range and are not rebuilt while they move', () => {
+      open(() => pixels);
+      lumVis.setMode('log2');
+      const black = q('log2-black-slider');
+      black.value = '-8';
+      black.dispatchEvent(new Event('input'));
+      expect(range()).toEqual([-8, 4]);
+      expect(q('log2-black-slider')).toBe(black);
+
+      // Black above white pushes white up, and its slider follows
+      black.value = '6';
+      black.dispatchEvent(new Event('input'));
+      expect(range()).toEqual([6, 7]);
+      expect(q('log2-white-slider').value).toBe('7');
+    });
+
+    it('LVC-L03: waits for a renderer that delivers the pixels later', () => {
+      vi.useFakeTimers();
+      try {
+        let ready = false;
+        open(() => (ready ? pixels : null));
+        lumVis.setMode('log2');
+        expect(range()).toEqual([-10, 4]);
+        ready = true;
+        vi.advanceTimersByTime(60);
+        expect(range()).toEqual([-2, 4]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('LVC-L04: the badge shows the range', () => {
+      open(() => pixels);
+      const badge = control.createBadge();
+      lumVis.setMode('log2');
+      expect(badge.textContent).toBe('Log2 (-2.0 to +4.0)');
+    });
+
+    it('LVC-L05: the contour slider survives its own change', () => {
+      open(() => null);
+      lumVis.setMode('contour');
+      const slider = q('contour-level-slider');
+      slider.value = '20';
+      slider.dispatchEvent(new Event('input'));
+      expect(lumVis.getState().contourLevels).toBe(20);
+      expect(q('contour-level-slider')).toBe(slider);
+    });
+  });
 });

@@ -70,7 +70,8 @@ flowchart TD
     AL --> AM["9. Color Inversion"]
     AM --> AN["10. Channel Isolation"]
     AN --> AO["11. False Color"]
-    AO --> AP["11b. Contour Iso-Lines"]
+    AO --> AO2["11a. Log2 View"]
+    AO2 --> AP["11b. Contour Iso-Lines"]
     AP --> AQ["12. Zebra Stripes"]
     AQ --> AR["12c. Dither + Quantize"]
     AR --> AS["Final Output (SDR Clamp / HDR Pass)"]
@@ -644,6 +645,14 @@ Replaces the image with a color-coded luminance visualization. The pixel's Rec.7
 - **Random Color**: Discrete luminance bands with distinct random colors.
 
 Super-white and negative values are clamped to the LUT bounds.
+
+### Stage 11a: Log2 View
+
+Replaces the color with `(log2(value) - u_log2Range.x) / (u_log2Range.y - u_log2Range.x)`, per channel, clamped to [0,1]. Every stop gets the same step on screen. The input is the graded scene value, the same one that false color and zebra use, so exposure and grading count and tone mapping does not.
+
+- Channel isolation is applied to the value before the logarithm. Luminance is therefore the luminance of the light, not the mean of logarithms.
+- SDR sources are not linearized by the renderer. `u_displayReferred` tells the stage to decode sRGB first.
+- The result is an sRGB code value. On PQ, HLG and linear surfaces it is converted to what the surface expects.
 
 ### Stage 11b: Contour Iso-Lines
 

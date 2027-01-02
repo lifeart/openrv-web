@@ -483,7 +483,14 @@ export function applyRenderState(manager: ShaderStateManager, renderState: Rende
         lineColor: lv.contourLineColor,
       });
     }
-  } else if (s.contourEnabled) {
-    manager.disableContour();
+    const log2Enabled = lv.mode === 'log2';
+    const log2Min = lv.log2Min ?? s.log2Range[0];
+    const log2Max = lv.log2Max ?? s.log2Range[1];
+    if (s.log2Enabled !== log2Enabled || s.log2Range[0] !== log2Min || s.log2Range[1] !== log2Max) {
+      manager.setLog2View(log2Enabled, log2Min, log2Max);
+    }
+  } else {
+    if (s.contourEnabled) manager.disableContour();
+    if (s.log2Enabled) manager.setLog2View(false, s.log2Range[0], s.log2Range[1]);
   }
 }

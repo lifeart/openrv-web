@@ -86,6 +86,11 @@ export function setupIdentityPipeline(gl: WebGL2RenderingContext, program: WebGL
   // Contour: disabled
   gl.uniform1i(gl.getUniformLocation(program, 'u_contourEnabled'), 0);
 
+  // Log2 view: disabled
+  gl.uniform1i(gl.getUniformLocation(program, 'u_log2Enabled'), 0);
+  gl.uniform2f(gl.getUniformLocation(program, 'u_log2Range'), -10, 4);
+  gl.uniform1i(gl.getUniformLocation(program, 'u_displayReferred'), 0);
+
   // Zebra: disabled
   gl.uniform1i(gl.getUniformLocation(program, 'u_zebraEnabled'), 0);
   gl.uniform1i(gl.getUniformLocation(program, 'u_zebraHighEnabled'), 0);

@@ -65,7 +65,7 @@ test.describe('Luminance Visualization - Mode Switching', () => {
   });
 
   test('LV-E002: Shift+Alt+V cycles through modes', async ({ page }) => {
-    const expectedModes = ['false-color', 'hsv', 'random-color', 'contour', 'off'];
+    const expectedModes = ['false-color', 'hsv', 'random-color', 'contour', 'log2', 'off'];
 
     for (const expectedMode of expectedModes) {
       await page.keyboard.press('Shift+Alt+v');

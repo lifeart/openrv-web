@@ -234,6 +234,8 @@ export function applyUniforms(
       shader.setUniformInt('u_contourDesaturate', s.contourDesaturate ? 1 : 0);
       shader.setUniform('u_contourLineColor', s.contourLineColor);
     }
+    shader.setUniformInt('u_log2Enabled', s.log2Enabled ? 1 : 0);
+    if (s.log2Enabled) shader.setUniform('u_log2Range', s.log2Range);
   }
 
   // Zebra Stripes
