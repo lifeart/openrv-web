@@ -22,7 +22,7 @@ The probe overlay shows:
 | **HEX** | Hexadecimal color code (#RRGGBB) |
 | **IRE** | Luminance in IRE units using Rec.709 coefficients |
 | **Alpha** | Alpha channel value shown as both 0--255 integer and 0.0--1.0 float. When alpha is below 255, the color swatch displays a checkerboard pattern behind the semi-transparent color. |
-| **Nits** | HDR luminance in cd/m² (candelas per square meter). Only visible when HDR float data is available. Values above 1000 cd/m² are displayed in K cd/m² notation (e.g., "1.25 K cd/m²"). Computed as Rec.709 luminance multiplied by 203. |
+| **Nits** | Luminance in cd/m² (candelas per square meter), with reference white at 203 cd/m². Only visible when float data is available. Values above 1000 cd/m² are displayed in K cd/m² notation (e.g., "1.25 K cd/m²"). See [Luminance in cd/m²](#luminance-in-cdm2). |
 | **Color Space** | The active color space label (e.g., "sRGB", "Display P3", "Rec.2020"). Updated via the `setColorSpace()` method when the viewer detects the source color space. |
 
 ## Float Precision Toggle
@@ -49,6 +49,15 @@ The selected format is highlighted. All formats are always visible in the overla
 ## Source and Rendered Values
 
 In **Rendered** mode the probe shows the values after the grade and the display transform. In **Source** mode it shows the decoded values of the file. Source values always belong to the pixel whose X/Y coordinates are shown, at any zoom level.
+
+## Luminance in cd/m² {#luminance-in-cdm2}
+
+The **Nits** row converts the values shown above it to light before it weighs the channels:
+
+- **Rendered** mode gives the light that the display is asked for. On an SDR display the values are sRGB-encoded, so middle grey (0.18 in linear light, 0.461 on screen) reads 37 cd/m². On an HDR display the values are decoded from the signal of the canvas: extended sRGB, linear, PQ or HLG.
+- **Source** mode gives the light that the file describes, decoded by its transfer function (linear, sRGB, PQ, HLG or SMPTE 240M) and weighed by its primaries. The value of a camera log file is not decoded: only the input transform knows its curve.
+
+These are nominal values. A display with another white level shows another luminance.
 
 ## Lock Position
 

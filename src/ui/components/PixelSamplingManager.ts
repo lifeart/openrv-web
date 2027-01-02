@@ -14,11 +14,14 @@
 
 import { type PixelProbe } from './PixelProbe';
 import { type Renderer } from '../../render/Renderer';
+import type { HDRBlitFrame } from './ViewerGLRenderer';
 import { type RenderWorkerProxy } from '../../render/RenderWorkerProxy';
 import { type Session } from '../../core/session/Session';
 import { safeCanvasContext2D } from '../../color/ColorProcessingFacade';
 import { displayToSourceCoordinates, getPixelCoordinates, getPixelColor } from './ViewerInteraction';
 import type { IPImage } from '../../core/image/Image';
+import { encodingOfImage, encodingOfOutput } from '../../color/SignalLuminance';
+import { OUTPUT_ENCODING_DISPLAY, outputEncodingForHDRMode, type OutputEncodingCode } from '../../config/RenderConfig';
 import { Logger } from '../../utils/Logger';
 import { floatRGBAToImageData } from '../../utils/math';
 import { countInvalidPixels, type InvalidCounts } from '../../scopes/stopsHistogram';
@@ -55,7 +58,7 @@ export interface PixelSamplingContext {
   isAsyncRenderer(): boolean;
   isHDRRenderActive(): boolean;
   isSDRWebGLRenderActive(): boolean;
-  getLastHDRBlitFrame?(): { data: Float32Array; width: number; height: number } | null;
+  getLastHDRBlitFrame?(): HDRBlitFrame | null;
   getImageCanvas(): HTMLCanvasElement;
   getImageCtx(): CanvasRenderingContext2D;
   getSession(): Session;
@@ -150,6 +153,7 @@ export class PixelSamplingManager {
             probeEnabled,
             cursorColorEnabled,
             e,
+            blitFrame.encoding,
           );
           return;
         }
@@ -168,13 +172,15 @@ export class PixelSamplingManager {
       const rw = Math.min(sampleSize, physicalDisplayW - rx);
       const rh = Math.min(sampleSize, physicalDisplayH - ry);
 
+      const encoding = outputEncodingForHDRMode(glRenderer.getHDROutputMode());
+
       // Phase 4: Use async readback when worker renderer is active
       const renderWorkerProxy = this.context.getRenderWorkerProxy();
       if (this.context.isAsyncRenderer() && renderWorkerProxy) {
         renderWorkerProxy
           .readPixelFloatAsync(rx, ry, rw, rh)
           .then((pixels) => {
-            this.handlePixelProbeData(pixels, position, rw, rh, probeEnabled, cursorColorEnabled, e);
+            this.handlePixelProbeData(pixels, position, rw, rh, probeEnabled, cursorColorEnabled, e, encoding);
           })
           .catch((err) => {
             log.debug('Async pixel readback failed', err);
@@ -186,7 +192,7 @@ export class PixelSamplingManager {
       }
 
       const pixels = glRenderer.readPixelFloat(rx, ry, rw, rh);
-      this.handlePixelProbeData(pixels, position, rw, rh, probeEnabled, cursorColorEnabled, e);
+      this.handlePixelProbeData(pixels, position, rw, rh, probeEnabled, cursorColorEnabled, e, encoding);
       return;
     }
 
@@ -385,6 +391,8 @@ export class PixelSamplingManager {
    * When the user selects "Source" mode, the HDR path samples pre-grade values
    * directly from the last rendered IPImage. Falls back to post-grade readback
    * when the IPImage has no CPU-accessible data (e.g. VideoFrame-backed).
+   *
+   * `encoding` is the signal that `pixels` were read back in.
    */
   handlePixelProbeData(
     pixels: Float32Array | null,
@@ -394,6 +402,7 @@ export class PixelSamplingManager {
     probeEnabled: boolean,
     cursorColorEnabled: boolean,
     e: MouseEvent,
+    encoding: OutputEncodingCode = OUTPUT_ENCODING_DISPLAY,
   ): void {
     const { width: displayWidth, height: displayHeight } = this.context.getDisplayDimensions();
     const { width: sourceWidth, height: sourceHeight } = this.context.getSourceDimensions();
@@ -421,6 +430,7 @@ export class PixelSamplingManager {
               true, // isSource
               sourceWidth,
               sourceHeight,
+              encodingOfImage(image),
             );
             usedSource = true;
           }
@@ -451,6 +461,7 @@ export class PixelSamplingManager {
           false,
           sourceWidth,
           sourceHeight,
+          encodingOfOutput(encoding),
         );
       }
       this.context.pixelProbe.setOverlayPosition(e.clientX, e.clientY);

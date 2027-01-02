@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PixelSamplingManager, type PixelSamplingContext } from './PixelSamplingManager';
 import { IPImage } from '../../core/image/Image';
+import { OUTPUT_ENCODING_LINEAR } from '../../config/RenderConfig';
 
 describe('PixelSamplingManager', () => {
   let manager: PixelSamplingManager;
@@ -360,8 +361,8 @@ describe('PixelSamplingManager', () => {
         ...mockContext,
         isHDRRenderActive: vi.fn(() => true),
         isSDRWebGLRenderActive: vi.fn(() => false),
-        getGLRenderer: vi.fn(() => ({ readPixelFloat })) as any,
-        getLastHDRBlitFrame: vi.fn(() => ({ data: blitData, width: 4, height: 4 })),
+        getGLRenderer: vi.fn(() => ({ readPixelFloat, getHDROutputMode: () => 'pq' })) as any,
+        getLastHDRBlitFrame: vi.fn(() => ({ data: blitData, width: 4, height: 4, encoding: OUTPUT_ENCODING_LINEAR })),
       };
 
       const webglManager = new PixelSamplingManager(webglContext as any);
@@ -388,6 +389,7 @@ describe('PixelSamplingManager', () => {
         false,
         1920,
         1080,
+        { transfer: 'linear' },
       );
       expect(callback).toHaveBeenCalledWith(
         { r: Math.round(0.5 * 255), g: Math.round(0.25 * 255), b: Math.round(0.75 * 255) },
@@ -404,7 +406,7 @@ describe('PixelSamplingManager', () => {
         ...mockContext,
         isHDRRenderActive: vi.fn(() => true),
         isSDRWebGLRenderActive: vi.fn(() => false),
-        getGLRenderer: vi.fn(() => ({ readPixelFloat })) as any,
+        getGLRenderer: vi.fn(() => ({ readPixelFloat, getHDROutputMode: () => 'pq' })) as any,
         getLastHDRBlitFrame: vi.fn(() => null),
       };
 
@@ -424,6 +426,11 @@ describe('PixelSamplingManager', () => {
         { r: Math.round(0.25 * 255), g: Math.round(0.5 * 255), b: Math.round(0.75 * 255) },
         { x: 100, y: 100 },
       );
+      // The probe needs the signal of the canvas to tell cd/m²
+      expect(mockPixelProbe.updateFromHDRValues.mock.lastCall!.at(-1)).toEqual({
+        transfer: 'pq',
+        primaries: 'bt2020',
+      });
     });
   });
 
@@ -730,7 +737,10 @@ describe('PixelSamplingManager', () => {
         pixelProbe: mockPixelProbe as any,
         isHDRRenderActive: vi.fn(() => true),
         isSDRWebGLRenderActive: vi.fn(() => false),
-        getGLRenderer: vi.fn(() => ({ readPixelFloat: vi.fn(() => new Float32Array([0.1, 0.1, 0.1, 1.0])) })) as any,
+        getGLRenderer: vi.fn(() => ({
+          readPixelFloat: vi.fn(() => new Float32Array([0.1, 0.1, 0.1, 1.0])),
+          getHDROutputMode: () => 'sdr',
+        })) as any,
         getLastHDRBlitFrame: vi.fn(() => null),
         getLastRenderedImage: vi.fn(() => image),
         getDisplayDimensions: vi.fn(() => ({ width: 4, height: 4 })),
@@ -773,7 +783,10 @@ describe('PixelSamplingManager', () => {
         pixelProbe: mockPixelProbe,
         isHDRRenderActive: vi.fn(() => true),
         isSDRWebGLRenderActive: vi.fn(() => false),
-        getGLRenderer: vi.fn(() => ({ readPixelFloat: vi.fn(() => new Float32Array(4)) })),
+        getGLRenderer: vi.fn(() => ({
+          readPixelFloat: vi.fn(() => new Float32Array(4)),
+          getHDROutputMode: () => 'sdr',
+        })),
         getLastHDRBlitFrame: vi.fn(() => null),
         getLastRenderedImage: vi.fn(() => image),
         getDisplayDimensions: vi.fn(() => ({ width: 32, height: 32 })),

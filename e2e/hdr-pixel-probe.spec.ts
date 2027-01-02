@@ -334,6 +334,20 @@ test.describe('HDR Pixel Probe - Nits Readout', () => {
     expect(text).toContain('cd/m');
   });
 
+  test('HDR-PP-E041b: nits follow the light of the shown pixel, not its sRGB code', async ({ page }) => {
+    await enableProbeAndHoverCanvas(page);
+
+    // Headless Chrome has an SDR canvas: the RGB row shows sRGB-encoded values
+    await expect(async () => {
+      const rgb = (await page.locator('[data-testid="pixel-probe-rgb01"]').textContent())!.match(/-?\d+\.\d+/g)!;
+      const [r, g, b] = rgb.map(Number).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      const expected = (0.2126 * r! + 0.7152 * g! + 0.0722 * b!) * 203;
+      const nits = parseFloat((await page.locator('[data-testid="pixel-probe-nits"]').textContent())!);
+      expect(expected).toBeGreaterThan(5);
+      expect(Math.abs(nits - expected)).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 5000 });
+  });
+
   test('HDR-PP-E042: nits row is hidden for SDR content', async ({ page }) => {
     // Load SDR content instead of HDR
     await page.goto('/');
