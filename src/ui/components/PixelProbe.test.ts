@@ -1431,6 +1431,20 @@ describe('PixelProbe rendered fallback indicator (Issue #75)', () => {
     expect(coordsEl.textContent).not.toContain('(rendered fallback)');
   });
 
+  it('PROBE-U170: the cd/m² readout decodes the signal the values are in', () => {
+    pixelProbe.enable();
+    const nits = () => document.querySelector('[data-testid="pixel-probe-nits"]')!.textContent;
+    const show = (v: number, transfer: 'linear' | 'srgb' | 'pq') =>
+      pixelProbe.updateFromHDRValues(5, 5, v, v, v, 1, 100, 100, false, 100, 100, { transfer });
+
+    show(0.18, 'linear');
+    expect(nits()).toBe('37 cd/m²');
+    show(0.4614, 'srgb'); // the same grey on an SDR canvas
+    expect(nits()).toBe('37 cd/m²');
+    show(1, 'pq');
+    expect(nits()).toBe('10.00 K cd/m²');
+  });
+
   describe('keyboard accessibility (#79)', () => {
     beforeEach(() => {
       pixelProbe.enable();

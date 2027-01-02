@@ -18,6 +18,7 @@ import { getIconSvg } from './shared/Icons';
 import { clamp } from '../../utils/math';
 import { rgbToHsl as rgbToHslFloat } from '../../utils/color';
 import { luminanceRec709 } from '../../color/ColorProcessingFacade';
+import { signalToNits, type SignalEncoding } from '../../color/SignalLuminance';
 import { showAlert } from './shared/Modal';
 import { displayToSourceCoordinates } from './ViewerInteraction';
 import { PANEL_WIDTHS, Z_INDEX } from './shared/theme';
@@ -129,6 +130,9 @@ export class PixelProbe extends EventEmitter<PixelProbeEvents> {
 
   // HDR float values (may exceed 0-1 range), set by updateFromHDRValues
   private hdrFloats: { r: number; g: number; b: number; a: number } | null = null;
+
+  // Luminance of hdrFloats in cd/m²
+  private nits = 0;
 
   // Whether the current values are a rendered fallback (source mode active but no source data)
   private isRenderedFallback = false;
@@ -743,6 +747,8 @@ export class PixelProbe extends EventEmitter<PixelProbeEvents> {
   /**
    * Update pixel values from HDR float data (values may exceed 0-1 range).
    * Called when the HDR WebGL path is active.
+   *
+   * `encoding` is the signal the values are in, for the cd/m² readout.
    */
   updateFromHDRValues(
     x: number,
@@ -756,6 +762,7 @@ export class PixelProbe extends EventEmitter<PixelProbeEvents> {
     isSource = false,
     sourceWidth?: number,
     sourceHeight?: number,
+    encoding: SignalEncoding = { transfer: 'linear' },
   ): void {
     if (!this.state.enabled || this.state.locked) return;
 
@@ -800,8 +807,13 @@ export class PixelProbe extends EventEmitter<PixelProbeEvents> {
 
     // Store raw float values for HDR-aware display
     this.hdrFloats = { r, g, b, a };
+    this.nits = signalToNits(r, g, b, encoding);
 
     this.updateDisplay();
+  }
+
+  private formatNits(): string {
+    return this.nits >= 1000 ? `${(this.nits / 1000).toFixed(2)} K cd/m\u00B2` : `${Math.round(this.nits)} cd/m\u00B2`;
   }
 
   /**
@@ -883,13 +895,7 @@ export class PixelProbe extends EventEmitter<PixelProbeEvents> {
     // Update Nits (HDR luminance in cd/m²)
     if (this.hdrFloats) {
       this.nitsRow.style.display = 'flex';
-      const luminance = luminanceRec709(this.hdrFloats.r, this.hdrFloats.g, this.hdrFloats.b);
-      const nits = luminance * 203;
-      if (nits >= 1000) {
-        this.nitsLabel.textContent = `${(nits / 1000).toFixed(2)} K cd/m\u00B2`;
-      } else {
-        this.nitsLabel.textContent = `${Math.round(nits)} cd/m\u00B2`;
-      }
+      this.nitsLabel.textContent = this.formatNits();
     } else {
       this.nitsRow.style.display = 'none';
     }
@@ -953,9 +959,7 @@ export class PixelProbe extends EventEmitter<PixelProbeEvents> {
         break;
       case 'nits':
         if (this.hdrFloats) {
-          const luminance = luminanceRec709(this.hdrFloats.r, this.hdrFloats.g, this.hdrFloats.b);
-          const nits = luminance * 203;
-          value = nits >= 1000 ? `${(nits / 1000).toFixed(2)} K cd/m\u00B2` : `${Math.round(nits)} cd/m\u00B2`;
+          value = this.formatNits();
         }
         break;
       case 'colorspace':

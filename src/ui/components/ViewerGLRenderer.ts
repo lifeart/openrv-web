@@ -21,6 +21,7 @@ import {
   OUTPUT_ENCODING_EXTENDED_SRGB,
   OUTPUT_ENCODING_LINEAR,
   outputEncodingForCanvasColorSpace,
+  type OutputEncodingCode,
 } from '../../config/RenderConfig';
 import type { SDRFrameSource } from '../../render/Renderer';
 import { DEFAULT_BACKGROUND_PATTERN_STATE } from '../../core/types/background';
@@ -74,6 +75,16 @@ export type ExportFrameInput = { kind: 'image'; image: IPImage } | { kind: 'sdr'
 
 /** 'display': SDR display-encoded pixels. 'scene-linear': unclamped linear light for EXR. */
 export type ExportFrameTarget = 'display' | 'scene-linear';
+
+/** Pixels of the last frame that a blit path sent to its HDR canvas. */
+export interface HDRBlitFrame {
+  /** RGBA rows, bottom to top. */
+  data: Float32Array;
+  width: number;
+  height: number;
+  /** Signal that the values are in (`OUTPUT_ENCODING_*`). */
+  encoding: OutputEncodingCode;
+}
 
 /** Pixels of an export render: RGBA float, rows top-to-bottom. */
 export interface ExportedFrame {
@@ -248,7 +259,7 @@ export class ViewerGLRenderer {
 
   // Last float frame used by HDR blit paths (WebGPU/Canvas2D).
   // Stored in WebGL readback row order (bottom-to-top).
-  private _lastHDRBlitFrame: { data: Float32Array; width: number; height: number } | null = null;
+  private _lastHDRBlitFrame: HDRBlitFrame | null = null;
 
   // Last known logical (CSS) dimensions — set by resizeIfActive() to avoid
   // rounding drift when computing CSS size from physical / DPR.
@@ -329,7 +340,7 @@ export class ViewerGLRenderer {
     return this._lastRenderedImage?.deref() ?? null;
   }
   /** Last HDR blit float frame in WebGL row order (bottom-to-top). */
-  get lastHDRBlitFrame(): { data: Float32Array; width: number; height: number } | null {
+  get lastHDRBlitFrame(): HDRBlitFrame | null {
     return this._lastHDRBlitFrame;
   }
 
@@ -1189,7 +1200,12 @@ export class ViewerGLRenderer {
     PerfTrace.end('blit.FBO+readPixels');
     if (!pixels) return false;
 
-    this._lastHDRBlitFrame = { data: pixels, width: displayWidth, height: displayHeight };
+    this._lastHDRBlitFrame = {
+      data: pixels,
+      width: displayWidth,
+      height: displayHeight,
+      encoding: OUTPUT_ENCODING_EXTENDED_SRGB,
+    };
 
     // Upload to WebGPU HDR canvas
     PerfTrace.begin('blit.webgpuUpload');
@@ -1301,7 +1317,12 @@ export class ViewerGLRenderer {
     PerfTrace.end('canvas2dBlit.FBO+readPixels');
     if (!pixels) return false;
 
-    this._lastHDRBlitFrame = { data: pixels, width: displayWidth, height: displayHeight };
+    this._lastHDRBlitFrame = {
+      data: pixels,
+      width: displayWidth,
+      height: displayHeight,
+      encoding: canvas2dEncoding,
+    };
 
     // Upload to Canvas2D HDR canvas
     PerfTrace.begin('canvas2dBlit.putImageData');
