@@ -310,9 +310,10 @@ export class OCIOStateManager extends EventEmitter<OCIOStateManagerEvents> {
     const raw = this.preferences.getJSON<any>(STORAGE_KEY);
     if (typeof raw !== 'object' || raw === null) return;
 
-    const safe = pickOCIOSettings(raw);
-    if (Object.keys(safe).length > 0) {
-      this.processor.setState(safe);
+    // A config from a file is gone after a restart of the browser
+    const missingConfig = this.restoreProjectSettings(raw);
+    if (missingConfig !== null) {
+      logger.warn(`OCIO config "${missingConfig}" is not loaded, so OCIO is off. Load its .ocio file again.`);
     }
   }
 

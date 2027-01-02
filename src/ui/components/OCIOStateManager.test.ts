@@ -71,6 +71,17 @@ describe('OCIOStateManager', () => {
       expect(other.restoreProjectSettings({ ...saved, enabled: false })).toBeNull();
     });
 
+    it('OCIO-SM-P04: after a restart without the config file, OCIO is off', () => {
+      registerCustomConfig({ ...getBuiltinConfig('aces_1.2'), name: 'studio_v2' });
+      manager.loadConfig('studio_v2');
+      manager.setEnabled(true);
+      removeCustomConfig('studio_v2');
+
+      const restarted = new OCIOStateManager();
+      expect(restarted.isEnabled()).toBe(false);
+      expect(restarted.getState().configName).toBe('aces_1.2');
+    });
+
     it('OCIO-SM-P03: values of a wrong type are left out', () => {
       const before = manager.getState();
       expect(manager.restoreProjectSettings({ enabled: 'yes', display: 5, lookDirection: 'up' })).toBeNull();

@@ -109,7 +109,7 @@ To load a custom OCIO configuration:
 3. Select an OCIO configuration file.
 4. The configuration is parsed and its color spaces, displays, views, and looks become available in the pipeline dropdowns.
 
-Custom configurations are registered alongside built-in configurations and persist for the current session.
+Custom configurations are registered alongside built-in configurations and persist for the current session. After a restart of the browser, load the file again: until then OCIO is off.
 
 ---
 
