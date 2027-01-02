@@ -5727,3 +5727,31 @@ Also in `.3dl` files:
 **Limits**: the module returns 16 bits per sample. Half channels are exact; choosing a float or integer channel gives an error that names it.
 
 **Tests added**: `EXR-HT-001` to `EXR-HT-005` with files from the OpenEXR library (`scripts/generate-exr-ht-fixtures.py`), `JP2-REAL-004a` with a file that OpenJPEG reads without a difference.
+
+---
+
+## Issue #614: The Color Chart pattern was almost black
+
+**Root cause** (`ProceduralSourceNode.ts`): the patch values were not those of the ColorChecker. They were much too dark, and the grey patches ran the wrong way.
+
+**Fix**: the published sRGB values of the 24 patches.
+
+---
+
+## Issue #615: The pixel probe told a wrong luminance in cd/m²
+
+**Root cause** (`PixelProbe.ts`): the Nits row multiplied the values by 203 as if they were linear light. On an SDR canvas they are sRGB-encoded, so middle grey read 94 cd/m² instead of 37. PQ and HLG sources read their code values.
+
+**Fix**: `SignalLuminance.ts` decodes a reading from its signal (the output encoding of the canvas, or the transfer function of the file) and weighs the channels by its primaries.
+
+**Tests added**: `NITS-001` to `NITS-011`, `PROBE-U170`, `HDR-PP-E041b`.
+
+---
+
+## Issue #616: Drago tone mapping never reached white
+
+**Root cause** (`effectProcessing.shared.ts`, `viewer.frag.glsl`, `common.wgsl`): the published curve divides by `log10(1 + Lmax / Lwa)`, the code divides by `log2`. The scene peak ended at 0.301 and the default Brightness of 2.0 lifted it to 0.602, which is 204 of 255 on screen.
+
+**Fix**: the default Brightness is `log2(10)` = 3.32 (`DEFAULT_DRAGO_BRIGHTNESS`), which makes the result equal to the published curve. The curve itself stays as it is, because `ToneMapping` nodes in saved graphs and API callers hold a brightness for its scale.
+
+**Tests added**: `HDRTM-U_DRAGO_011` compares the operator with the formula of the paper.

@@ -17,6 +17,7 @@ import type { InternalShaderState } from '../ShaderStateTypes';
 import type { StageId } from '../ShaderStage';
 import { TONE_MAPPING_OPERATOR_CODES } from '../ShaderConstants';
 import { OUTPUT_ENCODING_DISPLAY, type OutputEncodingCode } from '../../config/RenderConfig';
+import { DEFAULT_DRAGO_BRIGHTNESS } from '../../core/types/effects';
 import { getHueRotationMatrix, isIdentityHueRotation } from '../../color/HueRotation';
 import type { WGPUDevice, WGPUBuffer, WGPUTexture } from './WebGPUTypes';
 import { GPUBufferUsage, GPUTextureUsage } from './WebGPUTypes';
@@ -1010,7 +1011,7 @@ export class WebGPUStateUploader {
     off = packFloat(view, off, tm.dragoBias ?? 0.85);
     off = packFloat(view, off, tm.dragoLwa ?? 0.2);
     off = packFloat(view, off, tm.dragoLmax ?? 1.5);
-    off = packFloat(view, off, tm.dragoBrightness ?? 2.0);
+    off = packFloat(view, off, tm.dragoBrightness ?? DEFAULT_DRAGO_BRIGHTNESS);
     off = packI32(view, off, state.gamutMappingEnabled ? 1 : 0);
     off = packI32(view, off, state.gamutMappingModeCode);
     off = packI32(view, off, state.gamutSourceCode);

@@ -18,8 +18,17 @@ export interface ToneMappingState {
   dragoBias?: number; // default 0.85 (range 0.5-1.0)
   dragoLwa?: number; // scene average luminance (from LuminanceAnalyzer)
   dragoLmax?: number; // estimated scene max luminance (linearAvg * dynamic range multiplier)
-  dragoBrightness?: number; // post-Drago brightness multiplier (default 2.0, range 0.5-5.0)
+  dragoBrightness?: number; // post-Drago brightness multiplier (default DEFAULT_DRAGO_BRIGHTNESS, range 0.5-5.0)
 }
+
+/**
+ * Brightness at which Drago maps the scene peak to white.
+ *
+ * The published curve divides by log10(1 + Lmax / Lwa). The shaders and the CPU path
+ * divide by log2, so the curve alone ends at log10(2) = 0.301. Saved node graphs and API
+ * callers hold a brightness for that scale, so the factor lives here and not in the curve.
+ */
+export const DEFAULT_DRAGO_BRIGHTNESS = Math.log2(10);
 
 export const DEFAULT_TONE_MAPPING_STATE: ToneMappingState = {
   enabled: false,
@@ -30,7 +39,7 @@ export const DEFAULT_TONE_MAPPING_STATE: ToneMappingState = {
   dragoBias: 0.85,
   dragoLwa: 0.2,
   dragoLmax: 1.5,
-  dragoBrightness: 2.0,
+  dragoBrightness: DEFAULT_DRAGO_BRIGHTNESS,
 };
 
 export interface ToneMappingOperatorInfo {

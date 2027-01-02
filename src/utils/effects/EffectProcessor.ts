@@ -29,6 +29,7 @@ import { isIdentityHueRotation } from '../../color/HueRotation';
 import { type ColorWheelsState, DEFAULT_COLOR_WHEELS_STATE } from '../../ui/components/ColorWheels';
 import { type HSLQualifierState, DEFAULT_HSL_QUALIFIER_STATE } from '../../ui/components/HSLQualifier';
 import { type ToneMappingState, DEFAULT_TONE_MAPPING_STATE } from '../../ui/components/ToneMappingControl';
+import { DEFAULT_DRAGO_BRIGHTNESS } from '../../core/types/effects';
 import type { DeinterlaceParams } from '../../filters/Deinterlace';
 import { DEFAULT_DEINTERLACE_PARAMS, isDeinterlaceActive, applyDeinterlace } from '../../filters/Deinterlace';
 import type { FilmEmulationParams } from '../../filters/FilmEmulation';
@@ -240,7 +241,7 @@ export function computeEffectsHash(state: AllEffectsState): string {
   hashNum(tm.dragoBias ?? 0.85);
   hashNum(tm.dragoLwa ?? 0.2);
   hashNum(tm.dragoLmax ?? 1.5);
-  hashNum(tm.dragoBrightness ?? 2.0);
+  hashNum(tm.dragoBrightness ?? DEFAULT_DRAGO_BRIGHTNESS);
 
   // Color inversion
   hashBool(state.colorInversionEnabled);

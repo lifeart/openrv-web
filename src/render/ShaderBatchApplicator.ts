@@ -5,7 +5,7 @@
  * Extracted from ShaderStateManager.applyRenderState() for maintainability.
  */
 
-import { isZebraActive } from '../core/types/effects';
+import { DEFAULT_DRAGO_BRIGHTNESS, isZebraActive } from '../core/types/effects';
 import type { RenderState } from './RenderState';
 import type { ShaderStateManager } from './ShaderStateManager';
 import { CHANNEL_MODE_CODES, GAMUT_CODES, GAMUT_MODE_CODES, DIRTY_BACKGROUND } from './ShaderConstants';
@@ -81,7 +81,7 @@ export function applyRenderState(manager: ShaderStateManager, renderState: Rende
       (t.dragoBias ?? 0.85) !== (c.dragoBias ?? 0.85) ||
       (t.dragoLwa ?? 0.2) !== (c.dragoLwa ?? 0.2) ||
       (t.dragoLmax ?? 1.5) !== (c.dragoLmax ?? 1.5) ||
-      (t.dragoBrightness ?? 2.0) !== (c.dragoBrightness ?? 2.0)
+      (t.dragoBrightness ?? DEFAULT_DRAGO_BRIGHTNESS) !== (c.dragoBrightness ?? DEFAULT_DRAGO_BRIGHTNESS)
     ) {
       manager.setToneMappingState(t);
     }
