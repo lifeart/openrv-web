@@ -772,6 +772,10 @@ const shaderModule = device.createShaderModule({ code: combined });
 
 Without this prepend, every stage that references a common symbol would fail compilation with `unresolved identifier`. `WGPU-SP-090` in `WebGPUShaderPipeline.test.ts` asserts the prepend at the orchestrator boundary; the GPU integration tests under `src/render/__gpu__/wgsl-compile.gpu-test.ts` and `tonemap-webgpu.gpu-test.ts` mirror the same prepend pattern so test coverage and production share one contract.
 
+### Uniform Layout
+
+Each WGSL stage reads its parameters from a `Uniforms` struct, and `WebGPUStateUploader` writes the bytes of that struct. Nothing in the WGSL compiler or in WebGPU validation compares the two: a value in the wrong place is still a valid number, so a mismatch shows up as a wrong picture. `WebGPUUniformLayout.test.ts` reads each struct from the shader source, packs a state where every field has a value of its own, and checks that each uniform is where the shader reads it. When you add a field to a struct, add it to the packer in the same order and to this test.
+
 **Known follow-up**: when Phase 4 wiring registers stage WGSL via `registerStage()`, the orchestrator must strip each stage's `@vertex fn vs` declaration to avoid duplicate-symbol errors with the prepended `VIEWER_VERT_WGSL` / `PASSTHROUGH_VERT_WGSL`. Today this hasn't bitten production because stage registration is test-only, but the test suite already exercises the combined-shader compile path so the wiring step is a guarded drop-in.
 
 ### WebGPU Shader Development Workflow

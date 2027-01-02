@@ -127,6 +127,7 @@ export class WebGPUBackend implements RendererBackend {
    */
   initialize(canvas: HTMLCanvasElement | OffscreenCanvas, _capabilities?: DisplayCapabilities): void {
     this.canvas = canvas;
+    this.shaderPipeline.setResolution(canvas.width, canvas.height);
 
     if (typeof navigator === 'undefined' || !('gpu' in navigator)) {
       throw new Error('WebGPU is not available');
@@ -265,6 +266,7 @@ export class WebGPUBackend implements RendererBackend {
     if (!this.canvas) return;
     this.canvas.width = width;
     this.canvas.height = height;
+    this.shaderPipeline.setResolution(width, height);
   }
 
   clear(r = 0.1, g = 0.1, b = 0.1, a = 1): void {

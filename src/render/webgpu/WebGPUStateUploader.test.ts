@@ -174,12 +174,12 @@ describe('WebGPUStateUploader', () => {
       expect(DIRTY_FLAG_TO_STAGES['premult']).toEqual(['inputDecode', 'compositing']);
     });
 
-    it('WGPU-SU-022: maps colorPrimaries to linearize, displayOutput and every source-gamut clamp stage', () => {
+    it('WGPU-SU-022: maps colorPrimaries to colorPipeline, displayOutput and every source-gamut clamp stage', () => {
       expect(DIRTY_FLAG_TO_STAGES['colorPrimaries']).toEqual([
-        'linearize',
         'primaryGrade',
         'secondaryGrade',
         'spatialEffects',
+        'colorPipeline',
         'sceneAnalysis',
         'spatialEffectsPost',
         'displayOutput',
@@ -643,15 +643,13 @@ describe('WebGPUStateUploader', () => {
       uploader.uploadStageUniforms(device, 'inputDecode', state);
 
       const view = getUploadedView(device);
-      // perspectiveInvH is packed as mat3 starting at offset 16 (after 4 i32s: deinterlace fields)
-      // deinterlaceEnabled(0), deinterlaceMethod(4), deinterlaceFieldOrder(8), perspectiveEnabled(12)
-      // then mat3 at align(16, 16) = 16
-      expect(readFloat(view, 4)).toBe(1); // mat[0] = 1 (identity)
-      expect(readFloat(view, 5)).toBe(0); // mat[1] = 0
-      expect(readFloat(view, 6)).toBe(0); // mat[2] = 0
-      // pad at slot 7
-      expect(readFloat(view, 8)).toBe(0); // mat[3] = 0
-      expect(readFloat(view, 9)).toBe(1); // mat[4] = 1 (identity)
+      // 3 deinterlace fields + pad, 2 perspective fields + pad: the mat3 starts at byte 32
+      expect(readFloat(view, 8)).toBe(1); // mat[0] = 1 (identity)
+      expect(readFloat(view, 9)).toBe(0); // mat[1] = 0
+      expect(readFloat(view, 10)).toBe(0); // mat[2] = 0
+      // pad at slot 11
+      expect(readFloat(view, 12)).toBe(0); // mat[3] = 0
+      expect(readFloat(view, 13)).toBe(1); // mat[4] = 1 (identity)
     });
 
     it('WGPU-SU-142: default state has all boolean-enabled flags as 0', () => {
@@ -955,22 +953,19 @@ describe('WebGPUStateUploader', () => {
       uploader.uploadStageUniforms(device, 'inputDecode', state);
 
       const view = getUploadedView(device);
-      // After 4 i32s (deinterlace*3 + perspEnabled), mat3 starts at align(16, 16) = 16
-      // Column 0: slot 4=1, slot 5=2, slot 6=3, slot 7=0(pad)
-      // Column 1: slot 8=4, slot 9=5, slot 10=6, slot 11=0(pad)
-      // Column 2: slot 12=7, slot 13=8, slot 14=9, slot 15=0(pad)
-      expect(readFloat(view, 4)).toBe(1);
-      expect(readFloat(view, 5)).toBe(2);
-      expect(readFloat(view, 6)).toBe(3);
-      expect(readFloat(view, 7)).toBe(0); // padding
-      expect(readFloat(view, 8)).toBe(4);
-      expect(readFloat(view, 9)).toBe(5);
-      expect(readFloat(view, 10)).toBe(6);
+      // The mat3 starts at byte 32 (slot 8), each column padded to 16 bytes
+      expect(readFloat(view, 8)).toBe(1);
+      expect(readFloat(view, 9)).toBe(2);
+      expect(readFloat(view, 10)).toBe(3);
       expect(readFloat(view, 11)).toBe(0); // padding
-      expect(readFloat(view, 12)).toBe(7);
-      expect(readFloat(view, 13)).toBe(8);
-      expect(readFloat(view, 14)).toBe(9);
+      expect(readFloat(view, 12)).toBe(4);
+      expect(readFloat(view, 13)).toBe(5);
+      expect(readFloat(view, 14)).toBe(6);
       expect(readFloat(view, 15)).toBe(0); // padding
+      expect(readFloat(view, 16)).toBe(7);
+      expect(readFloat(view, 17)).toBe(8);
+      expect(readFloat(view, 18)).toBe(9);
+      expect(readFloat(view, 19)).toBe(0); // padding
     });
 
     it('WGPU-SU-603: vec4i channelSwizzle is aligned to 16 bytes', () => {
@@ -979,14 +974,11 @@ describe('WebGPUStateUploader', () => {
       uploader.uploadStageUniforms(device, 'inputDecode', state);
 
       const view = getUploadedView(device);
-      // After mat3 (ends at byte 64 = slot 16), then perspectiveQuality at 64 -> 68
-      // sphericalEnabled at 68 -> 72, sphericalFov at 72 -> 76, sphericalAspect 76 -> 80,
-      // sphericalYaw 80 -> 84, sphericalPitch 84 -> 88
-      // vec4i at align(88, 16) = 96 -> slot 24
-      expect(readI32(view, 24)).toBe(3);
-      expect(readI32(view, 25)).toBe(2);
-      expect(readI32(view, 26)).toBe(1);
-      expect(readI32(view, 27)).toBe(0);
+      // The mat3 ends at byte 80, the spherical block takes 32 bytes: vec4i at byte 112
+      expect(readI32(view, 28)).toBe(3);
+      expect(readI32(view, 29)).toBe(2);
+      expect(readI32(view, 30)).toBe(1);
+      expect(readI32(view, 31)).toBe(0);
     });
   });
 
@@ -1022,7 +1014,7 @@ describe('WebGPUStateUploader', () => {
       const view = getUploadedView(device);
       // 4 i32s + 3 vec4s = 4 + 12 = 16 slots -> slot 16
       expect(readI32(view, 16)).toBe(1); // cdlEnabled as i32
-      expect(readFloat(view, 17)).toBeCloseTo(1.2); // cdlSaturation as f32
+      expect(readFloat(view, 18)).toBeCloseTo(1.2); // cdlSaturation as f32 (after cdlColorspace)
     });
   });
 

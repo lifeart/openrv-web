@@ -51,6 +51,7 @@ export const STAGE_FIELDS: Record<StageId, readonly string[]> = {
     'sphericalPitch',
     'channelSwizzle',
     'premultMode',
+    'texelSize',
   ],
   linearize: [
     'linearizeLogType',
@@ -59,8 +60,6 @@ export const STAGE_FIELDS: Record<StageId, readonly string[]> = {
     'linearizeFileGamma',
     'linearizeInputTransfer',
     'linearizeAlphaType',
-    'inputPrimariesEnabled',
-    'inputPrimariesMatrix',
   ],
   primaryGrade: [
     'colorAdjustments',
@@ -94,7 +93,8 @@ export const STAGE_FIELDS: Record<StageId, readonly string[]> = {
     'cdlPower',
     'cdlSaturation',
     'cdlColorspace',
-    'curvesEnabled',
+    'inputPrimariesEnabled',
+    'inputPrimariesMatrix',
     'lut3DEnabled',
     'lut3DIntensity',
     'lut3DSize',
@@ -167,6 +167,7 @@ export const STAGE_FIELDS: Record<StageId, readonly string[]> = {
     'contourLevels',
     'contourDesaturate',
     'contourLineColor',
+    'texelSize',
   ],
   compositing: ['premultMode', 'bgPatternCode', 'bgColor1', 'bgColor2', 'bgCheckerSize'],
 };
@@ -189,7 +190,7 @@ export const DIRTY_FLAG_TO_STAGES: Record<string, readonly StageId[]> = {
   clarity: ['spatialEffects'],
   sharpen: ['spatialEffectsPost'],
   falseColor: ['diagnostics'],
-  curves: ['colorPipeline'],
+  curves: ['primaryGrade'],
   vibrance: ['secondaryGrade'],
   highlightsShadows: ['secondaryGrade'],
   inversion: ['displayOutput'],
@@ -206,10 +207,10 @@ export const DIRTY_FLAG_TO_STAGES: Record<string, readonly StageId[]> = {
   dither: ['diagnostics'],
   spherical: ['inputDecode'],
   colorPrimaries: [
-    'linearize',
     'primaryGrade',
     'secondaryGrade',
     'spatialEffects',
+    'colorPipeline',
     'sceneAnalysis',
     'spatialEffectsPost',
     'displayOutput',
@@ -447,6 +448,90 @@ export const DISPLAY_OUTPUT_OFFSETS = {
 
 export const DISPLAY_OUTPUT_BYTE_SIZE = 144;
 
+/** Byte offsets of input_decode.wgsl `Uniforms`. */
+export const INPUT_DECODE_OFFSETS = {
+  deinterlaceEnabled: 0,
+  deinterlaceMethod: 4,
+  deinterlaceFieldOrder: 8,
+  perspectiveEnabled: 16,
+  perspectiveQuality: 20,
+  perspectiveInvH: 32,
+  sphericalEnabled: 80,
+  sphericalFov: 88,
+  sphericalAspect: 92,
+  sphericalYaw: 96,
+  sphericalPitch: 100,
+  channelSwizzle: 112,
+  premultMode: 128,
+  texelSize: 136,
+} as const;
+
+/** Byte offsets of color_pipeline.wgsl `Uniforms`. */
+export const COLOR_PIPELINE_OFFSETS = {
+  colorWheelsEnabled: 0,
+  wheelLift: 16,
+  wheelGamma: 32,
+  wheelGain: 48,
+  cdlEnabled: 64,
+  cdlColorspace: 68,
+  cdlSaturation: 72,
+  cdlSlope: 80,
+  cdlOffset: 96,
+  cdlPower: 112,
+  hslQualifierEnabled: 128,
+  hslInvert: 132,
+  hslMattePreview: 136,
+  hslHueCenter: 144,
+  hslHueWidth: 148,
+  hslHueSoftness: 152,
+  hslSatCenter: 156,
+  hslSatWidth: 160,
+  hslSatSoftness: 164,
+  hslLumCenter: 168,
+  hslLumWidth: 172,
+  hslLumSoftness: 176,
+  hslCorrHueShift: 180,
+  hslCorrSatScale: 184,
+  hslCorrLumScale: 188,
+  filmEmulationEnabled: 192,
+  filmIntensity: 200,
+  filmSaturation: 204,
+  filmGrainIntensity: 208,
+  filmGrainSeed: 212,
+  inputPrimariesEnabled: 224,
+  inputPrimariesMatrix: 240,
+  fileLUT3DEnabled: 288,
+  fileLUT3DIntensity: 296,
+  fileLUT3DSize: 300,
+  fileLUT3DDomainMin: 304,
+  fileLUT3DDomainMax: 320,
+  lookLUT3DEnabled: 336,
+  lookLUT3DIntensity: 344,
+  lookLUT3DSize: 348,
+  lookLUT3DDomainMin: 352,
+  lookLUT3DDomainMax: 368,
+} as const;
+
+/** Byte offsets of diagnostics.wgsl `Uniforms`. */
+export const DIAGNOSTICS_OFFSETS = {
+  channelModeCode: 0,
+  falseColorEnabled: 4,
+  contourEnabled: 8,
+  contourDesaturate: 12,
+  ditherMode: 16,
+  quantizeBits: 20,
+  zebraEnabled: 24,
+  zebraHighEnabled: 28,
+  zebraLowEnabled: 32,
+  zebraHighThreshold: 48,
+  zebraLowThreshold: 52,
+  zebraTime: 56,
+  contourLevels: 60,
+  contourLineColor: 64,
+  resolution: 80,
+  texelSize: 88,
+} as const;
+
 /** Apply `fn` to each channel of an RGB triple. */
 function mapRGB(rgb: [number, number, number], fn: (v: number) => number): [number, number, number] {
   return [fn(rgb[0]), fn(rgb[1]), fn(rgb[2])];
@@ -517,6 +602,21 @@ export class WebGPUStateUploader {
 
   getOutputEncoding(): OutputEncodingCode {
     return this.outputEncoding;
+  }
+
+  /**
+   * Size of the output surface in pixels, packed into the diagnostics stage
+   * (the same contract as the GLSL `u_resolution`): zebra stripes are measured
+   * in output pixels.
+   */
+  private resolution: [number, number] = [0, 0];
+
+  setResolution(width: number, height: number): void {
+    this.resolution = [width, height];
+  }
+
+  getResolution(): readonly [number, number] {
+    return this.resolution;
   }
 
   /**
@@ -719,32 +819,23 @@ export class WebGPUStateUploader {
     }
   }
 
-  // WGSL struct: deinterlaceEnabled: i32, deinterlaceMethod: i32, deinterlaceFieldOrder: i32,
-  //   _pad0: i32, perspectiveEnabled: i32, perspectiveQuality: i32, _pad1: vec2f,
-  //   perspectiveInvH (mat3 as 3xvec4f), sphericalEnabled: i32, _pad2: f32,
-  //   sphericalFov: f32, sphericalAspect: f32, sphericalYaw: f32, sphericalPitch: f32,
-  //   _pad3: vec2f, channelSwizzle: vec4i, premultMode: i32, _pad4: i32
+  // Layout MUST match input_decode.wgsl Uniforms (INPUT_DECODE_OFFSETS).
   private packInputDecode(view: DataView, state: Readonly<InternalShaderState>): void {
-    let off = 0;
-    off = packI32(view, off, state.deinterlaceEnabled ? 1 : 0);
-    off = packI32(view, off, state.deinterlaceMethod);
-    off = packI32(view, off, state.deinterlaceFieldOrder);
-    off = packI32(view, off, state.perspectiveEnabled ? 1 : 0);
-    off = packMat3(view, off, state.perspectiveInvH);
-    off = packI32(view, off, state.perspectiveQuality);
-    off = packI32(view, off, state.sphericalEnabled ? 1 : 0);
-    off = packFloat(view, off, state.sphericalFov);
-    off = packFloat(view, off, state.sphericalAspect);
-    off = packFloat(view, off, state.sphericalYaw);
-    off = packFloat(view, off, state.sphericalPitch);
-    // channelSwizzle is vec4i in WGSL — align to 16, pack as 4 x i32
-    off = align(off, 16);
-    view.setInt32(off, state.channelSwizzle[0], true);
-    view.setInt32(off + 4, state.channelSwizzle[1], true);
-    view.setInt32(off + 8, state.channelSwizzle[2], true);
-    view.setInt32(off + 12, state.channelSwizzle[3], true);
-    off += 16;
-    packI32(view, off, state.premultMode);
+    const o = INPUT_DECODE_OFFSETS;
+    packI32(view, o.deinterlaceEnabled, state.deinterlaceEnabled ? 1 : 0);
+    packI32(view, o.deinterlaceMethod, state.deinterlaceMethod);
+    packI32(view, o.deinterlaceFieldOrder, state.deinterlaceFieldOrder);
+    packI32(view, o.perspectiveEnabled, state.perspectiveEnabled ? 1 : 0);
+    packI32(view, o.perspectiveQuality, state.perspectiveQuality);
+    packMat3(view, o.perspectiveInvH, state.perspectiveInvH);
+    packI32(view, o.sphericalEnabled, state.sphericalEnabled ? 1 : 0);
+    packFloat(view, o.sphericalFov, state.sphericalFov);
+    packFloat(view, o.sphericalAspect, state.sphericalAspect);
+    packFloat(view, o.sphericalYaw, state.sphericalYaw);
+    packFloat(view, o.sphericalPitch, state.sphericalPitch);
+    state.channelSwizzle.forEach((source, i) => packI32(view, o.channelSwizzle + i * 4, source));
+    packI32(view, o.premultMode, state.premultMode);
+    packVec2(view, o.texelSize, state.texelSize[0], state.texelSize[1]);
   }
 
   // WGSL struct: logType: i32, sRGB2linear: i32, rec709ToLinear: i32, fileGamma: f32,
@@ -756,11 +847,7 @@ export class WebGPUStateUploader {
     off = packI32(view, off, state.linearizeRec709ToLinear ? 1 : 0);
     off = packFloat(view, off, state.linearizeFileGamma);
     off = packI32(view, off, state.linearizeInputTransfer);
-    off = packI32(view, off, state.linearizeAlphaType);
-    off = packI32(view, off, state.inputPrimariesEnabled ? 1 : 0);
-    // Align to 16 for mat3
-    off = align(off, 16);
-    packMat3(view, off, state.inputPrimariesMatrix);
+    packI32(view, off, state.linearizeAlphaType);
   }
 
   // Layout MUST match primary_grade.wgsl Uniforms (PRIMARY_GRADE_OFFSETS).
@@ -817,58 +904,81 @@ export class WebGPUStateUploader {
     packSourceGamutClamp(view, SPATIAL_GAMUT_OFFSET, state);
   }
 
-  // WGSL struct: colorWheelsEnabled: i32, _pad0-2: i32, wheelLift/Gamma/Gain: vec4f,
-  //   cdlEnabled: i32, cdlColorspace: i32, cdlSaturation: f32, _pad3: f32,
-  //   cdlSlope/Offset/Power: vec4f, hslQualifierEnabled: i32, hslInvert: i32,
-  //   hslMattePreview: i32, ..., filmEmulationEnabled: i32, ...,
-  //   fileLUT3DEnabled: i32, ..., lookLUT3DEnabled: i32, ...
+  // Layout MUST match color_pipeline.wgsl Uniforms (COLOR_PIPELINE_OFFSETS).
+  // `lut3D*` in the state is the Look LUT of the shader. Curves are applied by
+  // primaryGrade, so this stage has no field for them.
   private packColorPipeline(view: DataView, state: Readonly<InternalShaderState>): void {
-    let off = 0;
-    off = packI32(view, off, state.colorWheelsEnabled ? 1 : 0);
-    off = packI32(view, off, 0); // padding to align
-    off = packI32(view, off, 0); // padding
-    off = packI32(view, off, 0); // padding
-    off = packVec4(view, off, state.wheelLift[0], state.wheelLift[1], state.wheelLift[2], state.wheelLift[3]);
-    off = packVec4(view, off, state.wheelGamma[0], state.wheelGamma[1], state.wheelGamma[2], state.wheelGamma[3]);
-    off = packVec4(view, off, state.wheelGain[0], state.wheelGain[1], state.wheelGain[2], state.wheelGain[3]);
-    off = packI32(view, off, state.cdlEnabled ? 1 : 0);
-    off = packFloat(view, off, state.cdlSaturation);
-    off = packI32(view, off, state.cdlColorspace);
-    off = packFloat(view, off, 0); // padding
-    off = packVec3(view, off, state.cdlSlope[0], state.cdlSlope[1], state.cdlSlope[2]);
-    off = packVec3(view, off, state.cdlOffset[0], state.cdlOffset[1], state.cdlOffset[2]);
-    off = packVec3(view, off, state.cdlPower[0], state.cdlPower[1], state.cdlPower[2]);
-    off = packI32(view, off, state.curvesEnabled ? 1 : 0);
-    off = packI32(view, off, state.lut3DEnabled ? 1 : 0);
-    off = packFloat(view, off, state.lut3DIntensity);
-    off = packFloat(view, off, state.lut3DSize);
-    off = packVec3(view, off, state.lookLUT3DDomainMin[0], state.lookLUT3DDomainMin[1], state.lookLUT3DDomainMin[2]);
-    off = packVec3(view, off, state.lookLUT3DDomainMax[0], state.lookLUT3DDomainMax[1], state.lookLUT3DDomainMax[2]);
-    off = packI32(view, off, state.hslQualifierEnabled ? 1 : 0);
-    off = packFloat(view, off, state.hslHueCenter);
-    off = packFloat(view, off, state.hslHueWidth);
-    off = packFloat(view, off, state.hslHueSoftness);
-    off = packFloat(view, off, state.hslSatCenter);
-    off = packFloat(view, off, state.hslSatWidth);
-    off = packFloat(view, off, state.hslSatSoftness);
-    off = packFloat(view, off, state.hslLumCenter);
-    off = packFloat(view, off, state.hslLumWidth);
-    off = packFloat(view, off, state.hslLumSoftness);
-    off = packFloat(view, off, state.hslCorrHueShift);
-    off = packFloat(view, off, state.hslCorrSatScale);
-    off = packFloat(view, off, state.hslCorrLumScale);
-    off = packI32(view, off, state.hslInvert ? 1 : 0);
-    off = packI32(view, off, state.hslMattePreview ? 1 : 0);
-    off = packI32(view, off, state.filmEnabled ? 1 : 0);
-    off = packFloat(view, off, state.filmIntensity);
-    off = packFloat(view, off, state.filmSaturation);
-    off = packFloat(view, off, state.filmGrainIntensity);
-    off = packFloat(view, off, state.filmGrainSeed);
-    off = packI32(view, off, state.fileLUT3DEnabled ? 1 : 0);
-    off = packFloat(view, off, state.fileLUT3DIntensity);
-    off = packFloat(view, off, state.fileLUT3DSize);
-    off = packVec3(view, off, state.fileLUT3DDomainMin[0], state.fileLUT3DDomainMin[1], state.fileLUT3DDomainMin[2]);
-    packVec3(view, off, state.fileLUT3DDomainMax[0], state.fileLUT3DDomainMax[1], state.fileLUT3DDomainMax[2]);
+    const o = COLOR_PIPELINE_OFFSETS;
+    packI32(view, o.colorWheelsEnabled, state.colorWheelsEnabled ? 1 : 0);
+    packVec4(view, o.wheelLift, state.wheelLift[0], state.wheelLift[1], state.wheelLift[2], state.wheelLift[3]);
+    packVec4(view, o.wheelGamma, state.wheelGamma[0], state.wheelGamma[1], state.wheelGamma[2], state.wheelGamma[3]);
+    packVec4(view, o.wheelGain, state.wheelGain[0], state.wheelGain[1], state.wheelGain[2], state.wheelGain[3]);
+    packI32(view, o.cdlEnabled, state.cdlEnabled ? 1 : 0);
+    packI32(view, o.cdlColorspace, state.cdlColorspace);
+    packFloat(view, o.cdlSaturation, state.cdlSaturation);
+    packVec4(view, o.cdlSlope, state.cdlSlope[0], state.cdlSlope[1], state.cdlSlope[2], 0);
+    packVec4(view, o.cdlOffset, state.cdlOffset[0], state.cdlOffset[1], state.cdlOffset[2], 0);
+    packVec4(view, o.cdlPower, state.cdlPower[0], state.cdlPower[1], state.cdlPower[2], 0);
+    packI32(view, o.hslQualifierEnabled, state.hslQualifierEnabled ? 1 : 0);
+    packI32(view, o.hslInvert, state.hslInvert ? 1 : 0);
+    packI32(view, o.hslMattePreview, state.hslMattePreview ? 1 : 0);
+    packFloat(view, o.hslHueCenter, state.hslHueCenter);
+    packFloat(view, o.hslHueWidth, state.hslHueWidth);
+    packFloat(view, o.hslHueSoftness, state.hslHueSoftness);
+    packFloat(view, o.hslSatCenter, state.hslSatCenter);
+    packFloat(view, o.hslSatWidth, state.hslSatWidth);
+    packFloat(view, o.hslSatSoftness, state.hslSatSoftness);
+    packFloat(view, o.hslLumCenter, state.hslLumCenter);
+    packFloat(view, o.hslLumWidth, state.hslLumWidth);
+    packFloat(view, o.hslLumSoftness, state.hslLumSoftness);
+    packFloat(view, o.hslCorrHueShift, state.hslCorrHueShift);
+    packFloat(view, o.hslCorrSatScale, state.hslCorrSatScale);
+    packFloat(view, o.hslCorrLumScale, state.hslCorrLumScale);
+    packI32(view, o.filmEmulationEnabled, state.filmEnabled ? 1 : 0);
+    packFloat(view, o.filmIntensity, state.filmIntensity);
+    packFloat(view, o.filmSaturation, state.filmSaturation);
+    packFloat(view, o.filmGrainIntensity, state.filmGrainIntensity);
+    packFloat(view, o.filmGrainSeed, state.filmGrainSeed);
+    packI32(view, o.inputPrimariesEnabled, state.inputPrimariesEnabled ? 1 : 0);
+    packMat3(view, o.inputPrimariesMatrix, state.inputPrimariesMatrix);
+    packI32(view, o.fileLUT3DEnabled, state.fileLUT3DEnabled ? 1 : 0);
+    packFloat(view, o.fileLUT3DIntensity, state.fileLUT3DIntensity);
+    packFloat(view, o.fileLUT3DSize, state.fileLUT3DSize);
+    packVec4(
+      view,
+      o.fileLUT3DDomainMin,
+      state.fileLUT3DDomainMin[0],
+      state.fileLUT3DDomainMin[1],
+      state.fileLUT3DDomainMin[2],
+      0,
+    );
+    packVec4(
+      view,
+      o.fileLUT3DDomainMax,
+      state.fileLUT3DDomainMax[0],
+      state.fileLUT3DDomainMax[1],
+      state.fileLUT3DDomainMax[2],
+      0,
+    );
+    packI32(view, o.lookLUT3DEnabled, state.lut3DEnabled ? 1 : 0);
+    packFloat(view, o.lookLUT3DIntensity, state.lut3DIntensity);
+    packFloat(view, o.lookLUT3DSize, state.lut3DSize);
+    packVec4(
+      view,
+      o.lookLUT3DDomainMin,
+      state.lookLUT3DDomainMin[0],
+      state.lookLUT3DDomainMin[1],
+      state.lookLUT3DDomainMin[2],
+      0,
+    );
+    packVec4(
+      view,
+      o.lookLUT3DDomainMax,
+      state.lookLUT3DDomainMax[0],
+      state.lookLUT3DDomainMax[1],
+      state.lookLUT3DDomainMax[2],
+      0,
+    );
   }
 
   // Layout MUST match scene_analysis.wgsl Uniforms struct exactly:
@@ -947,30 +1057,26 @@ export class WebGPUStateUploader {
     packVec4(view, o.gammaRGB, gamma[0], gamma[1], gamma[2], 0);
   }
 
-  // WGSL struct: channelModeCode: i32, falseColorEnabled: i32, contourEnabled: i32,
-  //   contourDesaturate: i32, ditherMode: i32, quantizeBits: i32,
-  //   zebraEnabled: i32, zebraHighEnabled: i32, zebraLowEnabled: i32,
-  //   _pad0-2: i32, zebraHighThreshold: f32, zebraLowThreshold: f32,
-  //   zebraTime: f32, contourLevels: f32, contourLineColor: vec3f, ...
+  // Layout MUST match diagnostics.wgsl Uniforms (DIAGNOSTICS_OFFSETS).
+  // resolution comes from setResolution() (a property of the output surface).
   private packDiagnostics(view: DataView, state: Readonly<InternalShaderState>): void {
-    let off = 0;
-    off = packI32(view, off, state.channelModeCode);
-    off = packI32(view, off, state.falseColorEnabled ? 1 : 0);
-    off = packI32(view, off, state.zebraEnabled ? 1 : 0);
-    off = packFloat(view, off, state.zebraHighThreshold);
-    off = packFloat(view, off, state.zebraLowThreshold);
-    off = packI32(view, off, state.zebraHighEnabled ? 1 : 0);
-    off = packI32(view, off, state.zebraLowEnabled ? 1 : 0);
-    off = packFloat(view, off, state.zebraTime);
-    off = packI32(view, off, state.ditherMode);
-    off = packI32(view, off, state.quantizeBits);
-    off = packI32(view, off, state.contourEnabled ? 1 : 0);
-    off = packFloat(view, off, state.contourLevels);
-    off = packI32(view, off, state.contourDesaturate ? 1 : 0);
-    off = packI32(view, off, 0); // padding
-    off = packI32(view, off, 0); // padding
-    off = packI32(view, off, 0); // padding
-    packVec3(view, off, state.contourLineColor[0], state.contourLineColor[1], state.contourLineColor[2]);
+    const o = DIAGNOSTICS_OFFSETS;
+    packI32(view, o.channelModeCode, state.channelModeCode);
+    packI32(view, o.falseColorEnabled, state.falseColorEnabled ? 1 : 0);
+    packI32(view, o.contourEnabled, state.contourEnabled ? 1 : 0);
+    packI32(view, o.contourDesaturate, state.contourDesaturate ? 1 : 0);
+    packI32(view, o.ditherMode, state.ditherMode);
+    packI32(view, o.quantizeBits, state.quantizeBits);
+    packI32(view, o.zebraEnabled, state.zebraEnabled ? 1 : 0);
+    packI32(view, o.zebraHighEnabled, state.zebraHighEnabled ? 1 : 0);
+    packI32(view, o.zebraLowEnabled, state.zebraLowEnabled ? 1 : 0);
+    packFloat(view, o.zebraHighThreshold, state.zebraHighThreshold);
+    packFloat(view, o.zebraLowThreshold, state.zebraLowThreshold);
+    packFloat(view, o.zebraTime, state.zebraTime);
+    packFloat(view, o.contourLevels, state.contourLevels);
+    packVec3(view, o.contourLineColor, state.contourLineColor[0], state.contourLineColor[1], state.contourLineColor[2]);
+    packVec2(view, o.resolution, this.resolution[0], this.resolution[1]);
+    packVec2(view, o.texelSize, state.texelSize[0], state.texelSize[1]);
   }
 
   // WGSL struct: premultMode: u32, bgPatternCode: u32, bgCheckerSize: f32,
