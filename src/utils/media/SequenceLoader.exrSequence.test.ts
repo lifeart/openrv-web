@@ -13,6 +13,7 @@ import {
   disposeSequence,
   getFrameHDRImage,
   getHDRImageForBitmap,
+  getSequenceEXRLayer,
   getSequencePlaybackDownscale,
   loadFrameImage,
   needsSharperFrame,
@@ -20,6 +21,7 @@ import {
   releaseDistantFrames,
   releaseFrame,
   SEQUENCE_CACHE_BUDGET_BYTES,
+  setSequenceEXRLayer,
   setSequencePlaybackDownscale,
   type SequenceFrame,
 } from './SequenceLoader';
@@ -38,6 +40,40 @@ function exrFile(frameNumber: number, rgb: [number, number, number]): File {
   for (let i = 0; i < 4; i++) data.set([...rgb, 1], i * 4);
   const name = `SPARKS_ACES_${String(frameNumber).padStart(5, '0')}.exr`;
   return new File([encodeEXR({ width: 2, height: 2, data, includeAlpha: false })], name);
+}
+
+/** One-pixel uncompressed float EXR with any channels, for files with several layers. */
+function layeredExrFile(frameNumber: number, values: Record<string, number>, primaries?: number[]): File {
+  const names = Object.keys(values).sort();
+  const text = (value: string) => [...new TextEncoder().encode(value), 0];
+  const int = (...numbers: number[]) => [...new Uint8Array(new Int32Array(numbers).buffer)];
+  const float = (...numbers: number[]) => [...new Uint8Array(new Float32Array(numbers).buffer)];
+  const attribute = (name: string, type: string, value: number[]) => [
+    ...text(name),
+    ...text(type),
+    ...int(value.length),
+    ...value,
+  ];
+  const header = [
+    ...int(0x01312f76, 2),
+    ...attribute('channels', 'chlist', [...names.flatMap((n) => [...text(n), ...int(2, 0, 1, 1)]), 0]),
+    ...attribute('compression', 'compression', [0]),
+    ...attribute('dataWindow', 'box2i', int(0, 0, 0, 0)),
+    ...attribute('displayWindow', 'box2i', int(0, 0, 0, 0)),
+    ...attribute('lineOrder', 'lineOrder', [0]),
+    ...attribute('pixelAspectRatio', 'float', float(1)),
+    ...attribute('screenWindowCenter', 'v2f', float(0, 0)),
+    ...attribute('screenWindowWidth', 'float', float(1)),
+    ...(primaries ? attribute('chromaticities', 'chromaticities', float(...primaries)) : []),
+    0,
+  ];
+  const bytes = [
+    ...header,
+    ...int(header.length + 8, 0),
+    ...int(0, names.length * 4),
+    ...float(...names.map((name) => values[name]!)),
+  ];
+  return new File([new Uint8Array(bytes)], `layers.${String(frameNumber).padStart(4, '0')}.exr`);
 }
 
 function makeFrames(count: number, ext = 'exr'): SequenceFrame[] {
@@ -300,6 +336,112 @@ describe('EXR sequences', () => {
       await preloadFrames(frames, 0, 5);
 
       expect((frames as SequenceFrame[]).map((f) => f.downscale)).toEqual([2, 2, 2]);
+    });
+  });
+
+  describe('layers', () => {
+    const P3 = [0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329];
+
+    async function openLayeredSequence(count = 4) {
+      const files = Array.from({ length: count }, (_, i) =>
+        layeredExrFile(
+          i + 1,
+          { R: 1 + i, G: 1 + i, B: 1 + i, 'left.R': 2, 'left.G': 2, 'left.B': 2, 'left.Z': 100 + i },
+          P3,
+        ),
+      );
+      const info = (await createSequenceInfo(files))!;
+      return { info, frames: info.frames };
+    }
+
+    const shownRed = (frame: SequenceFrame) => frame.decodedData?.data[0];
+
+    it('SLD-EXR-040: lists the layers of the first frame', async () => {
+      const { info, frames } = await openLayeredSequence(1);
+      expect(info.exrLayers?.map((layer) => layer.name)).toEqual(['RGBA', 'left', 'left.Z']);
+      expect(getSequenceEXRLayer(frames)).toBeNull();
+    });
+
+    it('SLD-EXR-041: shows the chosen layer in the current frame and in those loaded later', async () => {
+      const { frames } = await openLayeredSequence();
+      await preloadFrames(frames, 1, 5);
+      const before = frames.map((frame) => frame.image);
+
+      expect(await setSequenceEXRLayer(frames, { layer: 'left.Z' }, 1)).toBe(true);
+
+      expect(getSequenceEXRLayer(frames)).toBe('left.Z');
+      expect(frames.map(shownRed)).toEqual([undefined, 101, undefined, undefined]);
+      for (const image of before) expect(image!.close).toHaveBeenCalledTimes(1);
+      expect(getHDRImageForBitmap(frames[1]!.image!)?.getPixel(0, 0)[0]).toBe(101);
+
+      await preloadFrames(frames, 1, 5);
+      expect(frames.map(shownRed)).toEqual([100, 101, 102, 103]);
+
+      expect(await setSequenceEXRLayer(frames, undefined, 0)).toBe(true);
+      expect(shownRed(frames[0]!)).toBe(1);
+    });
+
+    it('SLD-EXR-042: keeps the values of data layers, whatever primaries the file has', async () => {
+      const { frames } = await openLayeredSequence(1);
+      expect(frames[0]!.decodedData?.colorPrimaries).toBe('p3');
+
+      await setSequenceEXRLayer(frames, { layer: 'left.Z' }, 0);
+
+      expect(frames[0]!.decodedData?.colorPrimaries).toBeUndefined();
+      expect(frames[0]!.decodedData?.chromaticities).toBeUndefined();
+    });
+
+    it('SLD-EXR-043: a layer that cannot be decoded changes nothing', async () => {
+      const { frames } = await openLayeredSequence();
+      const image = frames[0]!.image;
+
+      await expect(setSequenceEXRLayer(frames, { layer: 'right' }, 0)).rejects.toThrow('right');
+
+      expect(getSequenceEXRLayer(frames)).toBeNull();
+      expect(frames[0]!.image).toBe(image);
+      expect(image!.close).not.toHaveBeenCalled();
+    });
+
+    it('SLD-EXR-044: the last of two quick choices wins', async () => {
+      const { frames } = await openLayeredSequence();
+
+      const changes = [
+        setSequenceEXRLayer(frames, { layer: 'left' }, 0),
+        setSequenceEXRLayer(frames, { layer: 'left.Z' }, 0),
+      ];
+
+      expect(await Promise.all(changes)).toEqual([false, true]);
+      expect(getSequenceEXRLayer(frames)).toBe('left.Z');
+      expect(shownRed(frames[0]!)).toBe(100);
+    });
+
+    it('SLD-EXR-045: going back to the shown layer stops a change in progress', async () => {
+      const { frames } = await openLayeredSequence();
+
+      const change = setSequenceEXRLayer(frames, { layer: 'left' }, 0);
+      expect(await setSequenceEXRLayer(frames, undefined, 0)).toBe(false);
+
+      expect(await change).toBe(false);
+      expect(getSequenceEXRLayer(frames)).toBeNull();
+      expect(shownRed(frames[0]!)).toBe(1);
+    });
+
+    it('SLD-EXR-046: a frame that was decoding during the change gets the new layer', async () => {
+      const { frames } = await openLayeredSequence();
+
+      // Frame 2 starts to load with the old layer and ends after the change
+      let finishReading = (): void => undefined;
+      const { file } = frames[2]!;
+      const buffer = await file.arrayBuffer();
+      vi.spyOn(file, 'arrayBuffer').mockImplementationOnce(
+        () => new Promise((resolve) => (finishReading = () => resolve(buffer))),
+      );
+      const load = loadFrameImage(frames[2]!);
+      await setSequenceEXRLayer(frames, { layer: 'left.Z' }, 0);
+      finishReading();
+
+      expect(await load).toBe(frames[2]!.image);
+      expect(shownRed(frames[2]!)).toBe(102);
     });
   });
 

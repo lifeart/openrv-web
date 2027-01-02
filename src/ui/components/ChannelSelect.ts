@@ -289,8 +289,10 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
   /**
    * Set available EXR layers (called when an EXR file is loaded)
    * If there are multiple layers, shows the layer selector UI
+   * @param shownLayer - The layer the file shows, null for the default one.
+   *   Without it the selection is kept as long as the list stays the same.
    */
-  setEXRLayers(layers: EXRLayerInfo[]): void {
+  setEXRLayers(layers: EXRLayerInfo[], shownLayer?: string | null): void {
     const previousLayers = this.exrLayerState.availableLayers;
     this.exrLayerState.availableLayers = layers;
 
@@ -303,6 +305,8 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
       this.exrLayerState.selectedLayer = null;
       this.exrLayerState.channelRemapping = null;
     }
+
+    if (shownLayer !== undefined) this.exrLayerState.selectedLayer = shownLayer;
 
     // Only show layer selector if there's more than one layer
     // (single RGBA layer doesn't need selection)
@@ -366,6 +370,7 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
     if (this.layerContainer) {
       // Update existing dropdown items
       this.updateLayerDropdownItems();
+      this.updateLayerButtonLabel();
       this.layerContainer.style.display = 'flex';
       return;
     }

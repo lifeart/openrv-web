@@ -4,7 +4,8 @@
  */
 
 import type { SessionBridgeContext } from '../AppSessionBridge';
-import type { EXRBox2i, EXRChannelRemapping, EXRDamage } from '../formats/EXRDecoder';
+import type { EXRBox2i, EXRChannelRemapping, EXRDamage, EXRLayerInfo } from '../formats/EXRDecoder';
+import { getSequenceEXRLayer, getSequencePlaybackDownscale, setSequenceEXRLayer } from '../utils/media/SequenceLoader';
 import { setScopesHDRAutoFit, setScopesHDRMode } from '../scopes/WebGLScopes';
 import { queryHDRHeadroom } from '../color/DisplayCapabilities';
 import { getCorePreferencesManager } from '../core/PreferencesManager';
@@ -345,26 +346,57 @@ export function updateStackControlSources(context: SessionBridgeContext): void {
   context.getStackControl().setAvailableSources(sources);
 }
 
+/** What the layer menu needs from a source: a single EXR file or an EXR sequence. */
+interface EXRLayerTarget {
+  layers: EXRLayerInfo[];
+  getLayer(): string | null;
+  setLayer(layer: string | null, remapping: EXRChannelRemapping | null): Promise<boolean>;
+}
+
+function getEXRLayerTarget(context: SessionBridgeContext): EXRLayerTarget | null {
+  const session = context.getSession();
+  const source = session.currentSource;
+
+  const fileSource = source?.fileSourceNode;
+  if (fileSource && typeof fileSource.getEXRLayers === 'function') {
+    return {
+      layers: fileSource.getEXRLayers() ?? [],
+      getLayer: () => fileSource.getCurrentEXRLayer(),
+      setLayer: (layer, remapping) => fileSource.setEXRLayer(layer, remapping ?? undefined),
+    };
+  }
+
+  const info = source?.type === 'sequence' ? source.sequenceInfo : undefined;
+  if (info?.exrLayers) {
+    const frames = info.frames;
+    return {
+      layers: info.exrLayers,
+      getLayer: () => getSequenceEXRLayer(frames),
+      setLayer: (layer, remapping) => {
+        // The timeline counts missing frames, the list of frames does not
+        const frameNumber = info.startFrame + session.currentFrame - 1;
+        const next = frames.findIndex((frame) => frame.frameNumber >= frameNumber);
+        return setSequenceEXRLayer(
+          frames,
+          layer || remapping
+            ? { ...(layer ? { layer } : {}), ...(remapping ? { channelRemapping: remapping } : {}) }
+            : undefined,
+          next === -1 ? frames.length - 1 : next,
+          session.isPlaying ? getSequencePlaybackDownscale(frames) : 1,
+        );
+      },
+    };
+  }
+  return null;
+}
+
 /**
- * Update EXR layer information in ChannelSelect when a file is loaded.
+ * Update the layer menu when a file is loaded or another source is shown.
  */
 export function updateEXRLayers(context: SessionBridgeContext): void {
-  const source = context.getSession().currentSource;
-  if (!source) {
-    context.getChannelSelect().clearEXRLayers();
-    return;
-  }
-
-  // Check if source has a FileSourceNode with EXR support
-  const fileSource = source.fileSourceNode;
-  if (!fileSource || typeof fileSource.getEXRLayers !== 'function') {
-    context.getChannelSelect().clearEXRLayers();
-    return;
-  }
-
-  const layers = fileSource.getEXRLayers();
-  if (layers && layers.length > 0) {
-    context.getChannelSelect().setEXRLayers(layers);
+  const target = getEXRLayerTarget(context);
+  if (target && target.layers.length > 0) {
+    context.getChannelSelect().setEXRLayers(target.layers, target.getLayer());
   } else {
     context.getChannelSelect().clearEXRLayers();
   }
@@ -380,14 +412,11 @@ export async function handleEXRLayerChange(
   scheduleUpdateScopes: () => void,
 ): Promise<void> {
   const source = context.getSession().currentSource;
-  if (!source) return;
-
-  // Check if source has a FileSourceNode with EXR support
-  const fileSource = source.fileSourceNode;
-  if (!fileSource || typeof fileSource.setEXRLayer !== 'function') return;
+  const target = getEXRLayerTarget(context);
+  if (!target) return;
 
   try {
-    const changed = await fileSource.setEXRLayer(layerName, remapping ?? undefined);
+    const changed = await target.setLayer(layerName, remapping);
     if (changed) {
       // Refresh the viewer
       context.getViewer().refresh();
@@ -395,5 +424,17 @@ export async function handleEXRLayerChange(
     }
   } catch (err) {
     logger.error('Failed to change EXR layer:', err);
+    const reason = err instanceof Error ? err.message : String(err);
+    showToast(`Could not show the layer "${layerName ?? target.layers[0]?.name ?? 'RGBA'}": ${reason}`, {
+      type: 'error',
+      duration: 8000,
+    });
+
+    // The picture is still the previous layer, so the menu goes back to it,
+    // unless another file or layer has been chosen meanwhile
+    const channelSelect = context.getChannelSelect();
+    if (context.getSession().currentSource === source && channelSelect.getEXRLayerState().selectedLayer === layerName) {
+      channelSelect.setEXRLayers(target.layers, target.getLayer());
+    }
   }
 }

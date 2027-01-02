@@ -10,6 +10,7 @@ import {
   getEXRInfo,
   extractLayerInfo,
   resolveChannelMapping,
+  isDataLayer,
   applyUncrop,
   detectColorPrimariesFromChromaticities,
   EXRCompression,
@@ -1372,6 +1373,37 @@ describe('EXRDecoder', () => {
       expect(layers.length).toBe(1);
       expect(layers[0]!.name).toBe('render.diffuse');
       expect(layers[0]!.channels).toEqual(['R', 'G', 'B']);
+    });
+
+    it('EXR-U155: lists depth and IDs of a named colour layer as layers of their own', () => {
+      const channels = ['left.A', 'left.B', 'left.G', 'left.R', 'left.Z', 'left.id', 'N.X', 'N.Y', 'N.Z'].map(
+        (name): EXRChannel => ({ name, pixelType: EXRPixelType.HALF, pLinear: 0, xSampling: 1, ySampling: 1 }),
+      );
+
+      const layers = extractLayerInfo(channels);
+
+      expect(layers.map((layer) => [layer.name, layer.channels.join('')])).toEqual([
+        ['left', 'ABGR'],
+        ['left.id', 'id'],
+        ['left.Z', 'Z'],
+        ['N', 'XYZ'],
+      ]);
+    });
+
+    it('EXR-U156: shows the depth of a named colour layer as grey data', () => {
+      const channels = ['left.B', 'left.G', 'left.R', 'left.Z'].map(
+        (name): EXRChannel => ({ name, pixelType: EXRPixelType.HALF, pLinear: 0, xSampling: 1, ySampling: 1 }),
+      );
+      const header = { channels } as EXRHeader;
+
+      expect([...resolveChannelMapping(header, { layer: 'left.Z' })]).toEqual([
+        ['R', 'left.Z'],
+        ['G', 'left.Z'],
+        ['B', 'left.Z'],
+      ]);
+      expect(isDataLayer(channels, 'left.Z')).toBe(true);
+      expect([...resolveChannelMapping(header, { layer: 'left' }).values()]).toEqual(['left.R', 'left.G', 'left.B']);
+      expect(isDataLayer(channels, 'left')).toBe(false);
     });
 
     it('EXR-U154: should return empty array for empty channel list', () => {

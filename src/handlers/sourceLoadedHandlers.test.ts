@@ -12,6 +12,8 @@ import {
   updateEXRLayers,
   handleEXRLayerChange,
 } from './sourceLoadedHandlers';
+import * as SequenceLoaderModule from '../utils/media/SequenceLoader';
+import * as ToastModule from '../ui/components/shared/Toast';
 import * as WebGLScopes from '../scopes/WebGLScopes';
 import type { SessionBridgeContext } from '../AppSessionBridge';
 import * as PreferencesManagerModule from '../core/PreferencesManager';
@@ -82,7 +84,17 @@ function createMockContext(
     getEXRWindowOverlay: vi.fn(() => exrWindowOverlay),
   };
   const stackControl = { setAvailableSources: vi.fn() };
-  const channelSelect = { clearEXRLayers: vi.fn(), setEXRLayers: vi.fn() };
+  const exrLayerState: { selectedLayer: string | null } = { selectedLayer: null };
+  const channelSelect = {
+    clearEXRLayers: vi.fn(),
+    setEXRLayers: vi.fn((_layers: unknown, shownLayer?: string | null) => {
+      if (shownLayer !== undefined) exrLayerState.selectedLayer = shownLayer;
+    }),
+    getEXRLayerState: vi.fn(() => ({ ...exrLayerState })),
+    setEXRLayer: vi.fn((layer: string | null) => {
+      exrLayerState.selectedLayer = layer;
+    }),
+  };
   const infoPanel = { update: vi.fn() };
   const histogram = { setHDRMode: vi.fn(), setHDRAutoFit: vi.fn() };
 
@@ -1516,13 +1528,13 @@ describe('updateEXRLayers', () => {
     const context = createMockContext({
       currentSource: {
         name: 'test.exr',
-        fileSourceNode: { getEXRLayers: () => layers },
+        fileSourceNode: { getEXRLayers: () => layers, getCurrentEXRLayer: () => 'diffuse' },
       },
     });
 
     updateEXRLayers(context);
 
-    expect(context.getChannelSelect().setEXRLayers).toHaveBeenCalledWith(layers);
+    expect(context.getChannelSelect().setEXRLayers).toHaveBeenCalledWith(layers, 'diffuse');
   });
 
   it('SLH-U034: clears EXR layers when getEXRLayers returns empty array', () => {
@@ -1587,7 +1599,7 @@ describe('handleEXRLayerChange', () => {
     const context = createMockContext({
       currentSource: {
         name: 'test.exr',
-        fileSourceNode: { setEXRLayer },
+        fileSourceNode: { getEXRLayers: () => [], getCurrentEXRLayer: () => null, setEXRLayer },
       },
     });
     const scheduleUpdateScopes = vi.fn();
@@ -1604,7 +1616,7 @@ describe('handleEXRLayerChange', () => {
     const context = createMockContext({
       currentSource: {
         name: 'test.exr',
-        fileSourceNode: { setEXRLayer },
+        fileSourceNode: { getEXRLayers: () => [], getCurrentEXRLayer: () => null, setEXRLayer },
       },
     });
     const scheduleUpdateScopes = vi.fn();
@@ -1620,7 +1632,7 @@ describe('handleEXRLayerChange', () => {
     const context = createMockContext({
       currentSource: {
         name: 'test.exr',
-        fileSourceNode: { setEXRLayer },
+        fileSourceNode: { getEXRLayers: () => [], getCurrentEXRLayer: () => null, setEXRLayer },
       },
     });
     const remapping = { R: 'beauty.R', G: 'beauty.G', B: 'beauty.B' };
@@ -1636,7 +1648,7 @@ describe('handleEXRLayerChange', () => {
     const context = createMockContext({
       currentSource: {
         name: 'test.exr',
-        fileSourceNode: { setEXRLayer },
+        fileSourceNode: { getEXRLayers: () => [], getCurrentEXRLayer: () => null, setEXRLayer },
       },
     });
     const scheduleUpdateScopes = vi.fn();
@@ -1646,5 +1658,105 @@ describe('handleEXRLayerChange', () => {
     expect(consoleError).toHaveBeenCalledWith('Failed to change EXR layer:', expect.any(Error));
     expect(scheduleUpdateScopes).not.toHaveBeenCalled();
     consoleError.mockRestore();
+  });
+
+  describe('when the layer cannot be decoded', () => {
+    const layers = [{ name: 'RGBA' }, { name: 'beauty' }, { name: 'diffuse' }, { name: 'specular' }];
+
+    function createFailingContext() {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const showToast = vi
+        .spyOn(ToastModule, 'showToast')
+        .mockReturnValue({ element: document.createElement('div'), dismiss: () => {} });
+      const context = createMockContext({
+        currentSource: {
+          name: 'test.exr',
+          fileSourceNode: {
+            getEXRLayers: () => layers,
+            setEXRLayer: vi.fn().mockRejectedValue(new Error('bad data')),
+            getCurrentEXRLayer: () => 'diffuse',
+          },
+        },
+      });
+      return { context, showToast, channelSelect: context.getChannelSelect() };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('SLH-U047: says why and sets the menu back to the layer that is shown', async () => {
+      const { context, showToast, channelSelect } = createFailingContext();
+      channelSelect.setEXRLayer('beauty');
+
+      await handleEXRLayerChange(context, 'beauty', null, vi.fn());
+
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast.mock.calls[0]![0]).toBe('Could not show the layer "beauty": bad data');
+      expect(channelSelect.getEXRLayerState().selectedLayer).toBe('diffuse');
+    });
+
+    it('SLH-U048: leaves the menu alone when another layer was picked meanwhile', async () => {
+      const { context, channelSelect } = createFailingContext();
+      channelSelect.setEXRLayer('beauty');
+
+      const change = handleEXRLayerChange(context, 'beauty', null, vi.fn());
+      channelSelect.setEXRLayer('specular');
+      await change;
+
+      expect(channelSelect.getEXRLayerState().selectedLayer).toBe('specular');
+    });
+  });
+
+  describe('EXR sequences', () => {
+    const layers = [{ name: 'RGBA' }, { name: 'depth' }];
+
+    function createSequenceContext() {
+      // Frames 10, 11 and 13: frame 12 is missing
+      const frames = [10, 11, 13].map((frameNumber, index) => ({
+        index,
+        frameNumber,
+        file: new File([], `a.${frameNumber}.exr`),
+      }));
+      const context = createMockContext({
+        currentSource: {
+          name: 'a',
+          type: 'sequence',
+          sequenceInfo: { frames, startFrame: 10, endFrame: 13, exrLayers: layers },
+        },
+      });
+      return { context, frames };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('SLH-U049: fills the layer menu from the sequence', () => {
+      const { context, frames } = createSequenceContext();
+      updateEXRLayers(context);
+      expect(context.getChannelSelect().setEXRLayers).toHaveBeenLastCalledWith(layers, null);
+
+      for (const frame of frames) Object.assign(frame, { exrSelection: { layer: 'depth' } });
+      updateEXRLayers(context);
+      expect(context.getChannelSelect().setEXRLayers).toHaveBeenLastCalledWith(layers, 'depth');
+    });
+
+    it('SLH-U050: changes the layer at the playhead, counting missing frames', async () => {
+      const setLayer = vi.spyOn(SequenceLoaderModule, 'setSequenceEXRLayer').mockResolvedValue(true);
+      const { context, frames } = createSequenceContext();
+      const session = context.getSession() as { currentFrame: number };
+      const scheduleUpdateScopes = vi.fn();
+
+      session.currentFrame = 4; // frame 13
+      await handleEXRLayerChange(context, 'depth', null, scheduleUpdateScopes);
+      expect(setLayer).toHaveBeenLastCalledWith(frames, { layer: 'depth' }, 2, 1);
+      expect(context.getViewer().refresh).toHaveBeenCalled();
+      expect(scheduleUpdateScopes).toHaveBeenCalled();
+
+      session.currentFrame = 3; // the missing frame 12: the next one stands in
+      await handleEXRLayerChange(context, null, null, scheduleUpdateScopes);
+      expect(setLayer).toHaveBeenLastCalledWith(frames, undefined, 2, 1);
+    });
   });
 });

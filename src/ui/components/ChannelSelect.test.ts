@@ -558,6 +558,23 @@ describe('EXR Layer Support', () => {
   });
 
   describe('setEXRLayers', () => {
+    it('CH-LAYER-SHOWN: shows the layer of the file without asking for it again', () => {
+      const layers: EXRLayerInfo[] = ['RGBA', 'depth'].map((name) => ({ name, channels: [], fullChannelNames: [] }));
+      const onChange = vi.fn();
+      control.on('layerChanged', onChange);
+      const label = () => control.render().querySelector('[data-testid="exr-layer-button"] span')?.textContent;
+
+      control.setEXRLayers(layers, 'depth');
+      expect(control.getEXRLayerState().selectedLayer).toBe('depth');
+      expect(label()).toBe('depth');
+
+      // The other source of an A/B comparison has the same layers and shows the main one
+      control.setEXRLayers(layers, null);
+      expect(control.getEXRLayerState().selectedLayer).toBeNull();
+      expect(label()).toBe('RGBA');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
     it('CH-060: should not show layer selector for single RGBA layer', () => {
       const layers: EXRLayerInfo[] = [
         { name: 'RGBA', channels: ['R', 'G', 'B', 'A'], fullChannelNames: ['R', 'G', 'B', 'A'] },
