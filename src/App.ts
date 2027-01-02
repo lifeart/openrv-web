@@ -524,6 +524,7 @@ export class App {
       watermarkControl: this.controls.watermarkControl,
       parControl: this.controls.parControl,
       backgroundPatternControl: this.controls.backgroundPatternControl,
+      ocio: this.controls.ocioControl.getStateManager(),
       syncLookControls: (look) => this.controls.syncLook(look),
       playlistManager: this.controls.playlistManager,
       cacheManager: this.cacheManager,

@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { OCIOStateManager } from './OCIOStateManager';
 import { OCIOProcessor } from '../../color/OCIOProcessor';
 import { WORKFLOW_PRESETS, getPresetById } from '../../color/OCIOPresets';
+import { registerCustomConfig, removeCustomConfig, getBuiltinConfig } from '../../color/OCIOConfig';
 
 // Mock localStorage
 const localStorageMock = (() => {
@@ -35,6 +36,48 @@ describe('OCIOStateManager', () => {
     localStorageMock.clear();
     vi.clearAllMocks();
     manager = new OCIOStateManager();
+  });
+
+  describe('project settings', () => {
+    it('OCIO-SM-P01: the settings of one computer are restored on another', () => {
+      manager.applyPreset(WORKFLOW_PRESETS[0]!.id);
+      manager.setState({ look: 'None', lookDirection: 'inverse', detectedColorSpace: 'ARRI LogC3' });
+      const saved = JSON.parse(JSON.stringify(manager.getProjectSettings()));
+      expect(saved).not.toHaveProperty('detectedColorSpace');
+      expect(saved).not.toHaveProperty('customConfigPath');
+
+      localStorageMock.clear();
+      const other = new OCIOStateManager();
+      expect(other.restoreProjectSettings(saved)).toBeNull();
+      expect(other.getProjectSettings()).toEqual(saved);
+      expect(other.isEnabled()).toBe(true);
+    });
+
+    it('OCIO-SM-P02: without the file of its config, OCIO is off and the config is named', () => {
+      registerCustomConfig({ ...getBuiltinConfig('aces_1.2'), name: 'studio_v2' });
+      manager.loadConfig('studio_v2');
+      manager.setEnabled(true);
+      expect(manager.isCustomConfigActive()).toBe(true);
+      const saved = manager.getProjectSettings();
+
+      removeCustomConfig('studio_v2');
+      localStorageMock.clear();
+      const other = new OCIOStateManager();
+      other.setEnabled(true);
+      expect(other.restoreProjectSettings(saved)).toBe('studio_v2');
+      expect(other.isEnabled()).toBe(false);
+      expect(other.getState().configName).toBe('aces_1.2');
+      // Nothing to report when the project did not use it
+      expect(other.restoreProjectSettings({ ...saved, enabled: false })).toBeNull();
+    });
+
+    it('OCIO-SM-P03: values of a wrong type are left out', () => {
+      const before = manager.getState();
+      expect(manager.restoreProjectSettings({ enabled: 'yes', display: 5, lookDirection: 'up' })).toBeNull();
+      expect(manager.restoreProjectSettings(null)).toBeNull();
+      expect(manager.getState()).toEqual(before);
+      expect(manager.isCustomConfigActive()).toBe(false);
+    });
   });
 
   describe('basic state management', () => {

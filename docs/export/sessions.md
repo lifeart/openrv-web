@@ -24,6 +24,7 @@ Click the Save button in the header bar or use the Export menu to save the curre
 | **Transform** | Rotation, flip, scale, translate |
 | **Crop** | Crop enabled state and region |
 | **Tone mapping and gamut** | Operator with its parameters, gamut mapping |
+| **OCIO** | Enabled state, config name, color spaces, display, view, look |
 | **Curves and inversion** | Curve points per channel, color inversion |
 | **Channel view** | Isolated channel (RGB, R, G, B, A, luminance) |
 | **Stereo** | Mode, eye swap, offset, transforms per eye, alignment overlay |
@@ -42,7 +43,7 @@ Click the Save button in the header bar or use the Export menu to save the curre
 
 ### What Is Not Saved
 
-- **OCIO configuration**: it refers to files that a project does not hold. The app warns when OCIO is active.
+- **OCIO config files**: a project holds the name of the config, the color spaces, view and look. A config that you loaded from a file has to be loaded again before you open the project. Without it, OCIO is off and the app names the config.
 - **Display profile**: it describes the screen, so it stays with this browser and applies to every project.
 - **LUT data**: a project names its LUTs, and you load the files again.
 

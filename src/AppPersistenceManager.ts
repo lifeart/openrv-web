@@ -10,7 +10,7 @@ import type { Session } from './core/session/Session';
 import type { Viewer } from './ui/components/Viewer';
 import type { ViewerAccessor } from './core/viewer/ViewerAccessor';
 import type { PaintEngine } from './paint/PaintEngine';
-import { SessionSerializer } from './core/session/SessionSerializer';
+import { SessionSerializer, type SessionComponents } from './core/session/SessionSerializer';
 import { captureLook, type ViewerLook } from './core/session/ViewerLook';
 import { SessionGTOExporter } from './core/session/SessionGTOExporter';
 import type { SessionGTOStore } from './core/session/SessionGTOStore';
@@ -59,6 +59,7 @@ export interface PersistenceManagerContext {
   cacheManager?: MediaCacheManager;
   parControl?: { setState: (state: any) => void };
   backgroundPatternControl?: { setState: (state: any) => void };
+  ocio?: SessionComponents['ocio'];
   /** Show the restored tone mapping, curves, stereo, comparison and effects in their controls. */
   syncLookControls?: (look: ViewerLook) => void;
 }
@@ -125,20 +126,9 @@ export class AppPersistenceManager {
    * Uses lazy evaluation - state is only serialized when actually saving.
    */
   markAutoSaveDirty(): void {
-    const { session, paintEngine, viewer, autoSaveManager, autoSaveIndicator } = this.ctx;
+    const { autoSaveManager, autoSaveIndicator } = this.ctx;
     // Pass a getter function for lazy evaluation - serialization only happens when saving
-    autoSaveManager.markDirty(() =>
-      SessionSerializer.toJSON(
-        {
-          session,
-          paintEngine,
-          viewer,
-          playlistManager: this.ctx.playlistManager,
-          cacheManager: this.ctx.cacheManager,
-        },
-        this.getSessionLabel(),
-      ),
-    );
+    autoSaveManager.markDirty(() => SessionSerializer.toJSON(this.serializationComponents, this.getSessionLabel()));
     autoSaveIndicator.markUnsaved();
   }
 
@@ -146,18 +136,9 @@ export class AppPersistenceManager {
    * Retry auto-save after a failure
    */
   retryAutoSave(): void {
-    const { session, paintEngine, viewer, autoSaveManager } = this.ctx;
+    const { autoSaveManager } = this.ctx;
     try {
-      const state = SessionSerializer.toJSON(
-        {
-          session,
-          paintEngine,
-          viewer,
-          playlistManager: this.ctx.playlistManager,
-          cacheManager: this.ctx.cacheManager,
-        },
-        this.getSessionLabel(),
-      );
+      const state = SessionSerializer.toJSON(this.serializationComponents, this.getSessionLabel());
       autoSaveManager.saveNow(state);
     } catch (err) {
       logger.error('Failed to retry auto-save:', err);
@@ -169,18 +150,9 @@ export class AppPersistenceManager {
    * Falls back to an auto-generated timestamp name when no name is given.
    */
   async createSnapshot(name?: string, description?: string): Promise<void> {
-    const { session, paintEngine, viewer, snapshotManager } = this.ctx;
+    const { snapshotManager } = this.ctx;
     try {
-      const state = SessionSerializer.toJSON(
-        {
-          session,
-          paintEngine,
-          viewer,
-          playlistManager: this.ctx.playlistManager,
-          cacheManager: this.ctx.cacheManager,
-        },
-        this.getSessionLabel(),
-      );
+      const state = SessionSerializer.toJSON(this.serializationComponents, this.getSessionLabel());
       const resolvedName = name || `Snapshot ${new Date().toLocaleTimeString()}`;
       await snapshotManager.createSnapshot(resolvedName, state, description);
       showToast(`Snapshot "${resolvedName}" created`, { type: 'success' });
@@ -202,18 +174,9 @@ export class AppPersistenceManager {
    * Returns true on success, false on failure.
    */
   async createAutoCheckpoint(event: string): Promise<boolean> {
-    const { session, paintEngine, viewer, snapshotManager } = this.ctx;
+    const { snapshotManager } = this.ctx;
     try {
-      const state = SessionSerializer.toJSON(
-        {
-          session,
-          paintEngine,
-          viewer,
-          playlistManager: this.ctx.playlistManager,
-          cacheManager: this.ctx.cacheManager,
-        },
-        this.getSessionLabel(),
-      );
+      const state = SessionSerializer.toJSON(this.serializationComponents, this.getSessionLabel());
       await snapshotManager.createAutoCheckpoint(event, state);
       return true;
     } catch (err) {
@@ -294,7 +257,7 @@ export class AppPersistenceManager {
    * Restore a snapshot by ID
    */
   async restoreSnapshot(id: string): Promise<void> {
-    const { session, paintEngine, viewer, snapshotManager, snapshotPanel } = this.ctx;
+    const { snapshotManager, snapshotPanel } = this.ctx;
     try {
       const state = await snapshotManager.getSnapshot(id);
       if (!state) {
@@ -312,13 +275,7 @@ export class AppPersistenceManager {
       }
 
       // Restore the session state
-      await SessionSerializer.fromJSON(state, {
-        session,
-        paintEngine,
-        viewer,
-        playlistManager: this.ctx.playlistManager,
-        cacheManager: this.ctx.cacheManager,
-      });
+      await SessionSerializer.fromJSON(state, this.serializationComponents);
 
       // Update UI controls with restored state
       this.syncControlsFromState(state);
@@ -334,6 +291,11 @@ export class AppPersistenceManager {
     }
   }
 
+  private get serializationComponents(): SessionComponents {
+    const { session, paintEngine, viewer, playlistManager, cacheManager, ocio } = this.ctx;
+    return { session, paintEngine, viewer, playlistManager, cacheManager, ocio };
+  }
+
   /**
    * Detect active serialization gaps and return warning messages.
    *
@@ -345,8 +307,13 @@ export class AppPersistenceManager {
     const viewer: ViewerAccessor = this.ctx.viewer;
     const warnings: string[] = [];
 
-    if (viewer.isOCIOEnabled()) {
-      warnings.push('OCIO color management is active but cannot be serialized.');
+    const { ocio } = this.ctx;
+    if (viewer.isOCIOEnabled() && (!ocio || ocio.isCustomConfigActive())) {
+      warnings.push(
+        ocio
+          ? `The OCIO config "${ocio.getProjectSettings().configName}" is a file of yours. The project keeps its settings but not the file, so load the file again before you open the project.`
+          : 'OCIO color management is active but cannot be serialized.',
+      );
     }
 
     return warnings;
@@ -356,20 +323,11 @@ export class AppPersistenceManager {
    * Save project to file
    */
   async saveProject(): Promise<void> {
-    const { session, paintEngine, viewer } = this.ctx;
+    const { session } = this.ctx;
     try {
       const displayName = session.metadata?.displayName;
       const name = displayName || 'project';
-      const state = SessionSerializer.toJSON(
-        {
-          session,
-          paintEngine,
-          viewer,
-          playlistManager: this.ctx.playlistManager,
-          cacheManager: this.ctx.cacheManager,
-        },
-        name,
-      );
+      const state = SessionSerializer.toJSON(this.serializationComponents, name);
 
       // Check for serialization gaps and warn
       const gapWarnings = this.getSerializationGapWarnings();
@@ -411,7 +369,7 @@ export class AppPersistenceManager {
    * Open project from file
    */
   async openProject(file: File, availableFiles?: Map<string, File>): Promise<void> {
-    const { session, paintEngine, viewer } = this.ctx;
+    const { session } = this.ctx;
     const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
 
     try {
@@ -426,13 +384,7 @@ export class AppPersistenceManager {
 
       if (ext === 'orvproject') {
         const state = await SessionSerializer.loadFromFile(file);
-        const result = await SessionSerializer.fromJSON(state, {
-          session,
-          paintEngine,
-          viewer,
-          playlistManager: this.ctx.playlistManager,
-          cacheManager: this.ctx.cacheManager,
-        });
+        const result = await SessionSerializer.fromJSON(state, this.serializationComponents);
 
         // Update UI controls with restored state, as snapshot and auto-save
         // restore do; otherwise the next slider nudge overwrites the restored grade.
@@ -535,17 +487,11 @@ export class AppPersistenceManager {
    * Recover session from auto-save
    */
   private async recoverAutoSave(id: string): Promise<void> {
-    const { autoSaveManager, session, paintEngine, viewer } = this.ctx;
+    const { autoSaveManager } = this.ctx;
     try {
       const state = await autoSaveManager.getAutoSave(id);
       if (state) {
-        const { loadedMedia, warnings } = await SessionSerializer.fromJSON(state, {
-          session,
-          paintEngine,
-          viewer,
-          playlistManager: this.ctx.playlistManager,
-          cacheManager: this.ctx.cacheManager,
-        });
+        const { loadedMedia, warnings } = await SessionSerializer.fromJSON(state, this.serializationComponents);
 
         // Update UI controls with restored state (use shared helper for full coverage)
         this.syncControlsFromState(state);

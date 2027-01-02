@@ -1,6 +1,6 @@
 # Session Management
 
-Session management in OpenRV Web preserves most of a review session's state -- media references, color corrections, annotations, playback position, view configuration, and more. The OCIO configuration and the display profile are not part of it; see [Known Omissions](#known-omissions). The system provides manual snapshots, automatic saving with crash recovery, and a portable session file format.
+Session management in OpenRV Web preserves most of a review session's state -- media references, color corrections, annotations, playback position, view configuration, and more. The file of a custom OCIO config and the display profile are not part of it; see [Known Omissions](#known-omissions). The system provides manual snapshots, automatic saving with crash recovery, and a portable session file format.
 
 This is the canonical reference for all session persistence features. For a brief overview of the `.orvproject` save/load workflow, see [Session Save and Load](../export/sessions.md).
 
@@ -26,6 +26,7 @@ OpenRV Web uses the `.orvproject` file format for session persistence. This is a
 | Lens distortion | K1, K2, center parameters |
 | Wipe/Compare | Wipe mode, position, angle; difference matte (enabled, gain, heatmap); blend mode (mode, opacity, flicker rate, ratio) |
 | Tone mapping | Enabled state, operator and its parameters |
+| OCIO | Enabled state, config name, color spaces, display, view, look and its direction |
 | Gamut mapping | Mode, source and target gamut, highlighting |
 | Curves | Points per channel |
 | Color inversion | Enabled state |
@@ -48,10 +49,10 @@ Two viewer states are **not** saved in `.orvproject` files.
 
 | State | Why |
 |-------|-----|
-| OCIO configuration (config name, color spaces, view, look) | It refers to files that a project does not hold. The app warns when OCIO is active at save time |
+| The file of a custom OCIO config | The project holds its name and your settings. Load the `.ocio` file again before you open the project; without it, OCIO is off and the app names the config. Built-in configs need nothing |
 | Display profile (transfer function, display gamma, brightness) | It belongs to the screen. This browser keeps it and applies it to every project |
 
-Settings that are missing in a project, for example because an older version saved it, go back to their defaults when it is loaded. Nothing of the previous session stays.
+Settings that are missing in a project, for example because an older version saved it, go back to their defaults when it is loaded. OCIO is the exception: a project without OCIO settings keeps those of this browser. Nothing of the previous session stays.
 
 ### Schema Versioning
 

@@ -17,6 +17,8 @@ import {
   parseOCIOConfig,
   validateOCIOConfig,
   getPresetById,
+  isConfigAvailable,
+  isCustomConfig,
 } from '../../color/ColorProcessingFacade';
 import { getPreferencesManager, PREFERENCE_STORAGE_KEYS } from '../../utils/preferences/PreferencesManager';
 
@@ -50,8 +52,27 @@ const STORAGE_KEY = PREFERENCE_STORAGE_KEYS.ocioState;
  */
 const PER_SOURCE_STORAGE_KEY = PREFERENCE_STORAGE_KEYS.ocioPerSource;
 
+/** The part of the OCIO state that a project holds. */
+export type OCIOProjectSettings = Omit<OCIOState, 'detectedColorSpace' | 'customConfigPath'>;
+
 /** How long to debounce before writing per-source state to localStorage (ms). */
 const PER_SOURCE_SAVE_DEBOUNCE_MS = 500;
+
+/** The known settings of a stored state, without those of a wrong type. */
+function pickOCIOSettings(raw: unknown): Partial<OCIOState> {
+  const safe: Partial<OCIOState> = {};
+  if (typeof raw !== 'object' || raw === null) return safe;
+  const stored = raw as Record<keyof OCIOState, unknown>;
+  if (typeof stored.enabled === 'boolean') safe.enabled = stored.enabled;
+  for (const key of ['configName', 'inputColorSpace', 'workingColorSpace', 'display', 'view', 'look'] as const) {
+    const value = stored[key];
+    if (typeof value === 'string') safe[key] = value;
+  }
+  if (stored.lookDirection === 'forward' || stored.lookDirection === 'inverse') {
+    safe.lookDirection = stored.lookDirection;
+  }
+  return safe;
+}
 
 /**
  * OCIOStateManager - Pure state management for OCIO color pipeline
@@ -289,17 +310,7 @@ export class OCIOStateManager extends EventEmitter<OCIOStateManagerEvents> {
     const raw = this.preferences.getJSON<any>(STORAGE_KEY);
     if (typeof raw !== 'object' || raw === null) return;
 
-    // Only apply known, correctly-typed properties
-    const safe: Partial<OCIOState> = {};
-    if (typeof raw.enabled === 'boolean') safe.enabled = raw.enabled;
-    if (typeof raw.configName === 'string') safe.configName = raw.configName;
-    if (typeof raw.inputColorSpace === 'string') safe.inputColorSpace = raw.inputColorSpace;
-    if (typeof raw.workingColorSpace === 'string') safe.workingColorSpace = raw.workingColorSpace;
-    if (typeof raw.display === 'string') safe.display = raw.display;
-    if (typeof raw.view === 'string') safe.view = raw.view;
-    if (typeof raw.look === 'string') safe.look = raw.look;
-    if (raw.lookDirection === 'forward' || raw.lookDirection === 'inverse') safe.lookDirection = raw.lookDirection;
-
+    const safe = pickOCIOSettings(raw);
     if (Object.keys(safe).length > 0) {
       this.processor.setState(safe);
     }
@@ -311,6 +322,37 @@ export class OCIOStateManager extends EventEmitter<OCIOStateManagerEvents> {
   private saveState(): void {
     const state = this.processor.getState();
     this.preferences.setJSON(STORAGE_KEY, state);
+  }
+
+  // ==========================================================================
+  // Projects
+  // ==========================================================================
+
+  /** Settings for a project file. What was detected from the media is found again on load. */
+  getProjectSettings(): OCIOProjectSettings {
+    const { detectedColorSpace: _detected, customConfigPath: _path, ...settings } = this.getState();
+    return settings;
+  }
+
+  /** Whether the active config came from a file, which a project does not hold. */
+  isCustomConfigActive(): boolean {
+    return isCustomConfig(this.getState().configName);
+  }
+
+  /**
+   * Apply the settings of a project. Returns the name of its config when that config is
+   * not loaded here; OCIO is then off, because another config would show wrong colors.
+   */
+  restoreProjectSettings(raw: unknown): string | null {
+    const settings = pickOCIOSettings(raw);
+    const { configName } = settings;
+    if (configName !== undefined && !isConfigAvailable(configName)) {
+      const wasEnabled = settings.enabled === true;
+      this.setEnabled(false);
+      return wasEnabled ? configName : null;
+    }
+    if (Object.keys(settings).length > 0) this.setState(settings);
+    return null;
   }
 
   // ==========================================================================

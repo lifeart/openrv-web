@@ -916,6 +916,43 @@ describe('SessionSerializer', () => {
     });
   });
 
+  describe('OCIO settings', () => {
+    const settings = { enabled: true, configName: 'aces_1.2', display: 'sRGB' };
+    const createOCIO = (custom: boolean, missing: string | null) => ({
+      getProjectSettings: vi.fn().mockReturnValue(settings),
+      isCustomConfigActive: vi.fn().mockReturnValue(custom),
+      restoreProjectSettings: vi.fn().mockReturnValue(missing),
+    });
+
+    it('SER-OCIO-001: a project holds the settings of a built-in config, without a warning', async () => {
+      const components = { ...createMockComponents(), ocio: createOCIO(false, null) };
+      (components.viewer.isOCIOEnabled as ReturnType<typeof vi.fn>).mockReturnValue(true);
+
+      const state = SessionSerializer.toJSON(components, 'Test');
+      expect(state.ocio).toEqual(settings);
+      expect(SessionSerializer.getSerializationGaps(components.viewer, components.ocio)[0]!.isActive).toBe(false);
+
+      const { warnings } = await SessionSerializer.fromJSON(state, components);
+      expect(components.ocio.restoreProjectSettings).toHaveBeenCalledWith(settings);
+      expect(warnings.filter((w) => w.includes('OCIO'))).toEqual([]);
+    });
+
+    it('SER-OCIO-002: names a config file that has to be loaded again', async () => {
+      const components = { ...createMockComponents(), ocio: createOCIO(true, 'studio_v2') };
+      (components.viewer.isOCIOEnabled as ReturnType<typeof vi.fn>).mockReturnValue(true);
+      expect(SessionSerializer.getSerializationGaps(components.viewer, components.ocio)[0]!.isActive).toBe(true);
+
+      const { warnings } = await SessionSerializer.fromJSON(SessionSerializer.toJSON(components, 'Test'), components);
+      expect(warnings.find((w) => w.includes('"studio_v2"'))).toContain('OCIO is off');
+    });
+
+    it('SER-OCIO-003: a project of an older version leaves OCIO as it is', async () => {
+      const components = { ...createMockComponents(), ocio: createOCIO(false, null) };
+      await SessionSerializer.fromJSON(SessionSerializer.createEmpty(), components);
+      expect(components.ocio.restoreProjectSettings).not.toHaveBeenCalled();
+    });
+  });
+
   describe('fromJSON gap warnings', () => {
     it('SER-GAP-030: fromJSON includes gap warning only when active gaps exist (fix #137)', async () => {
       const components = createMockComponents();
