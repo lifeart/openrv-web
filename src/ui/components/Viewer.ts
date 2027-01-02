@@ -936,6 +936,7 @@ export class Viewer implements ViewerAccessor {
     this.colorPipeline.initGPULUTChain();
     this.colorPipeline.initLUTPipelineDefaults();
     this.colorPipeline.initOCIOProcessor();
+    this.colorPipeline.onLUTReady = () => this.scheduleRender();
     this.syncLUTPipeline();
 
     // Initialize WebGL sharpen processor

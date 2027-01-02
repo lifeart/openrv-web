@@ -296,6 +296,9 @@ function testFramebufferCompleteness(gl: WebGL2RenderingContext, internalFormat:
 }
 
 export class WebGLLUTProcessor {
+  /** Called when the shader is ready after `applyToCanvas()` had to leave a picture without its LUT. */
+  onReady: (() => void) | null = null;
+
   private canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
   private shaderProgram: ShaderProgram | null = null;
@@ -921,7 +924,13 @@ export class WebGLLUTProcessor {
    * Apply LUT directly to a canvas context
    */
   applyToCanvas(ctx: CanvasRenderingContext2D, width: number, height: number, intensity: number = 1.0): void {
-    if (!this.isReady() || !this.currentLUT || !this.lutTexture) {
+    if (!this.currentLUT || !this.lutTexture) {
+      return;
+    }
+    if (!this.isReady()) {
+      // The picture goes out without the LUT: have it drawn again when it can be applied
+      const program = this.is1D ? this.shaderProgram1D : this.shaderProgram;
+      program?.onceReady(() => this.onReady?.());
       return;
     }
 

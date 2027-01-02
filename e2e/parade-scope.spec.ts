@@ -95,13 +95,16 @@ test.describe('Parade Scope (RGB Parade)', () => {
       const temperatureSlider = await getSliderByLabel(page, 'Temperature');
       await temperatureSlider.fill('50');
       await temperatureSlider.dispatchEvent('input');
-      await page.waitForTimeout(300);
-
-      // Parade should update to reflect the color change
-      const afterTemperatureParade = await page.locator('[data-testid="waveform-container"] canvas').screenshot();
 
       // The parade should look different after temperature change
-      expect(imagesAreDifferent(initialParade, afterTemperatureParade)).toBe(true);
+      await expect
+        .poll(async () =>
+          imagesAreDifferent(
+            initialParade,
+            await page.locator('[data-testid="waveform-container"] canvas').screenshot(),
+          ),
+        )
+        .toBe(true);
     });
 
     test('PARADE-003: channel colors are correct', async ({ page }) => {

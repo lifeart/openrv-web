@@ -14,7 +14,8 @@ jobs:
   smoke:
     if: github.event_name == 'pull_request'
     runs-on: macos-latest
-    timeout-minutes: 15
+    # 11 to 13 minutes on most runners, more on a slow one
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4

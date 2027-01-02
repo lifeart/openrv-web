@@ -42,6 +42,7 @@ import {
 
 test.describe('Split Screen A/B Comparison', () => {
   test.beforeEach(async ({ page }) => {
+    test.slow(); // Two videos are loaded and decoded side by side, which takes long under parallel load
     await page.goto('/');
     await page.waitForSelector('#app');
     await waitForTestHelper(page);
@@ -821,7 +822,6 @@ test.describe('Split Screen A/B Comparison', () => {
     });
 
     test('SPLIT-E031: playback state correctly updates frames in split screen mode', async ({ page }) => {
-      test.slow();
       // Enable split screen
       await page.keyboard.press('Shift+Alt+s');
       await waitForWipeMode(page, 'splitscreen-h');
