@@ -452,6 +452,17 @@ export function registerCustomConfig(config: OCIOConfigDefinition): void {
   }
 }
 
+/** Whether a configuration came from a file that the user loaded. */
+export function isCustomConfig(name: string): boolean {
+  return !(name.replace(/\./g, '_') in BUILTIN_CONFIGS);
+}
+
+/** Whether a configuration is built in or was loaded in this session. */
+export function isConfigAvailable(name: string): boolean {
+  const normalizedName = name.replace(/\./g, '_');
+  return normalizedName in BUILTIN_CONFIGS || normalizedName in CUSTOM_CONFIGS || name in CUSTOM_CONFIGS;
+}
+
 /**
  * Remove a custom OCIO configuration by name.
  *

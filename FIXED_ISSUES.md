@@ -5755,3 +5755,17 @@ Also in `.3dl` files:
 **Fix**: the default Brightness is `log2(10)` = 3.32 (`DEFAULT_DRAGO_BRIGHTNESS`), which makes the result equal to the published curve. The curve itself stays as it is, because `ToneMapping` nodes in saved graphs and API callers hold a brightness for its scale.
 
 **Tests added**: `HDRTM-U_DRAGO_011` compares the operator with the formula of the paper.
+
+---
+
+## Issue #617: Projects lost tone mapping, curves, stereo, effects and OCIO
+
+**Root cause** (`SessionSerializer.ts`): 17 viewer settings were known as "serialization gaps": the app warned about them but did not save them. Half of them were reset on load, the others stayed from the previous session, and the controls were not told in either case.
+
+**Fix**:
+- `ViewerLook.ts` saves 16 settings in the `look` field of a project and sets them again, with defaults for what is missing. `AppControlRegistry.syncLook()` updates the controls. The controls for pixel aspect ratio and background pattern are updated too: the code existed, but `App.ts` did not pass them.
+- The `ocio` field holds the OCIO settings. A config from a file is only named: without the file, OCIO is off and a warning names the config. The same now happens after a restart of the browser; before, OCIO stayed on with a config that did not exist.
+
+**Not saved**: the display profile, which belongs to the screen and is kept in the preferences.
+
+**Tests added**: `LOOK-001` to `LOOK-004`, `ACR-LOOK-001`, `RECOVERY-E008b`, `SER-OCIO-001` to `SER-OCIO-003`, `OCIO-SM-P01` to `OCIO-SM-P04`.

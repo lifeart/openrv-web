@@ -165,7 +165,7 @@ The following table summarizes which desktop RV session features are supported w
 
 ## Session State Schema
 
-The `SessionState` interface (`src/core/session/SessionState.ts`) defines the serializable state at schema version 2. Note that some viewer states (OCIO, tone mapping, stereo, difference matte, curves, and others) are not yet included in the schema and revert to defaults on reload. See the [Known Omissions](../advanced/session-management.md#known-omissions) section in the session management docs for the full list.
+The `SessionState` interface (`src/core/session/SessionState.ts`) defines the serializable state at schema version 2. For what it leaves out, see the [Known Omissions](../advanced/session-management.md#known-omissions) section in the session management docs.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -263,7 +263,7 @@ Once the session is verified, save it in the native format:
 
 ### .orvproject Format
 
-OpenRV Web's native session format is a JSON file containing the `SessionState`. The OCIO configuration and the display profile are not part of it; see [Known Omissions](../advanced/session-management.md#known-omissions). The `SessionSerializer` handles:
+OpenRV Web's native session format is a JSON file containing the `SessionState`. The file of a custom OCIO config and the display profile are not part of it; see [Known Omissions](../advanced/session-management.md#known-omissions). The `SessionSerializer` handles:
 
 - **Save**: `toJSON()` collects state from the session, paint engine, and viewer. Blob URLs are detected and flagged with `requiresReload: true` to prevent saving invalid URLs
 - **Load**: `loadFromFile()` validates the JSON structure, checks the schema version, and applies migrations if needed. For media with `requiresReload: true`, a file reload dialog prompts the user to re-select each file

@@ -427,7 +427,8 @@ OpenRV Web's native session format is a JSON-based file containing the majority 
 - **Schema version**: Currently version 2, with automatic migration from version 1
 - **Serialized state**: Media references, playback state, annotations, view transform, color adjustments, CDL values, filter settings, 2D transforms, crop, lens distortion, wipe state, layer stack, LUT reference, playlist, notes, version groups, statuses, node graph topology, and EDL entries
 - **Viewer look**: The `look` field holds tone mapping, gamut mapping, curves, color inversion, channel isolation, stereo, ghost frames, difference matte, blend mode, deinterlace, film emulation, perspective correction, stabilization and uncrop (`ViewerLook.ts`). Settings that are missing in the file are set to their defaults
-- **Known serialization gaps**: The OCIO configuration is not persisted, and `SessionSerializer.getSerializationGaps()` reports it so the UI can warn users. The display profile is left out on purpose: it belongs to the screen and is kept in the browser's preferences
+- **OCIO**: The `ocio` field holds the settings and the name of the config (`OCIOStateManager.getProjectSettings()`)
+- **Known serialization gaps**: The file of a custom OCIO config is not persisted, and `SessionSerializer.getSerializationGaps()` reports it so the UI can warn users. The display profile is left out on purpose: it belongs to the screen and is kept in the browser's preferences
 - **Blob URL handling**: Local file references use blob URLs which are session-specific. The serializer detects these, sets `requiresReload: true`, and prompts the user to re-select files when loading
 
 ### CMX3600 EDL Export

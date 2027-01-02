@@ -35,6 +35,7 @@ import { DEFAULT_PAINT_EFFECTS } from '../../paint/types';
 import { showFileReloadPrompt, showSequenceReloadPrompt, FILE_RELOAD_CANCEL } from '../../ui/components/shared/Modal';
 import { SUPPORTED_MEDIA_ACCEPT, isDecoderBackedExtension } from '../../utils/media/SupportedMediaFormats';
 import type { MediaCacheManager } from '../../cache/MediaCacheManager';
+import type { OCIOStateManager } from '../../ui/components/OCIOStateManager';
 import { applyLook, captureLook } from './ViewerLook';
 import { serializeRepresentation } from '../types/representation';
 import type { AddRepresentationConfig } from '../types/representation';
@@ -50,6 +51,7 @@ export interface SessionComponents {
   viewer: Viewer;
   playlistManager?: PlaylistManager;
   cacheManager?: MediaCacheManager;
+  ocio?: Pick<OCIOStateManager, 'getProjectSettings' | 'restoreProjectSettings' | 'isCustomConfigActive'>;
 }
 
 /**
@@ -71,8 +73,7 @@ export interface SerializationGap {
  * Session Serializer - handles save/load of .orvproject files
  */
 export class SessionSerializer {
-  // Not saved: the OCIO configuration (config name, color spaces, view, look). It
-  // refers to files that a project does not hold. getSerializationGaps() reports it, so
+  // Not saved: the file of a custom OCIO config. getSerializationGaps() reports it, so
   // callers can warn the user. The display profile is not saved on purpose: it belongs
   // to the screen and stays in the preferences of this computer.
 
@@ -82,7 +83,7 @@ export class SessionSerializer {
    *
    * This allows callers to warn users before saving or after loading.
    */
-  static getSerializationGaps(viewer: Viewer): SerializationGap[] {
+  static getSerializationGaps(viewer: Viewer, ocio?: SessionComponents['ocio']): SerializationGap[] {
     const gaps: SerializationGap[] = [];
 
     // --- Color pipeline gaps ---
@@ -90,8 +91,8 @@ export class SessionSerializer {
     gaps.push({
       name: 'OCIO configuration',
       category: 'color',
-      isActive: viewer.isOCIOEnabled(),
-      impact: 'OCIO color space transforms will revert to defaults on reload',
+      isActive: viewer.isOCIOEnabled() && (!ocio || ocio.isCustomConfigActive()),
+      impact: 'The OCIO config file must be loaded again before the project is opened',
     });
 
     return gaps;
@@ -105,7 +106,7 @@ export class SessionSerializer {
     const now = new Date().toISOString();
 
     // Warn about viewer states that won't be persisted
-    const gaps = this.getSerializationGaps(viewer);
+    const gaps = this.getSerializationGaps(viewer, components.ocio);
     const activeGaps = gaps.filter((g) => g.isActive);
     if (activeGaps.length > 0) {
       const names = activeGaps.map((g) => g.name).join(', ');
@@ -176,6 +177,7 @@ export class SessionSerializer {
       par: viewer.getPARState(),
       backgroundPattern: viewer.getBackgroundPatternState(),
       look: captureLook(viewer),
+      ...(components.ocio ? { ocio: components.ocio.getProjectSettings() } : {}),
       ...(components.playlistManager ? { playlist: components.playlistManager.getState() } : {}),
       ...(serializedGraph ? { graph: serializedGraph } : {}),
       notes: session.noteManager.toSerializable(),
@@ -654,12 +656,19 @@ export class SessionSerializer {
     // session does not leak into the newly-loaded project (fix #136).
     applyLook(viewer, migrated.look);
 
-    // Append warnings about viewer states that are not persisted in the project
-    // file, so the caller can surface them to the user.  Only warn about gaps
-    // that are *actively* non-default — clean loads should not produce gap
-    // warnings (fix #137).
-    const gaps = this.getSerializationGaps(viewer);
-    const activeGaps = gaps.filter((g) => g.isActive);
+    // A project without OCIO settings (older version) keeps those of this browser
+    if (components.ocio && migrated.ocio) {
+      const missingConfig = components.ocio.restoreProjectSettings(migrated.ocio);
+      if (missingConfig !== null) {
+        warnings.push(
+          `The OCIO config "${missingConfig}" is not loaded, so OCIO is off. ` +
+            `Load its .ocio file in the OCIO panel and open the project again.`,
+        );
+      }
+    }
+
+    // Name the states that the caller could not restore (fix #137: only active ones)
+    const activeGaps = components.ocio ? [] : this.getSerializationGaps(viewer).filter((g) => g.isActive);
     if (activeGaps.length > 0) {
       const gapNames = activeGaps.map((g) => g.name);
       warnings.push(

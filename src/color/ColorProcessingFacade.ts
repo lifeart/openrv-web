@@ -105,6 +105,8 @@ export {
   isDefaultOCIOState,
   registerCustomConfig,
   removeCustomConfig,
+  isConfigAvailable,
+  isCustomConfig,
 } from './OCIOConfig';
 export { OCIOProcessor, getSharedOCIOProcessor } from './OCIOProcessor';
 export { parseOCIOConfig, validateOCIOConfig } from './OCIOConfigParser';

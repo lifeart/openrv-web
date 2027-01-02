@@ -35,6 +35,7 @@ import type { StatusEntry } from './StatusManager';
 import type { SerializedGraph } from './SessionManagerTypes';
 import type { RVEDLEntry } from '../../formats/RVEDLParser';
 import type { ViewerLook } from './ViewerLook';
+import type { OCIOProjectSettings } from '../../ui/components/OCIOStateManager';
 import type { SerializableLUTPipelineState } from '../../color/pipeline/LUTPipelineState';
 
 /** Schema version for migration support */
@@ -178,6 +179,8 @@ export interface SessionState {
   par?: PARState;
   /** Background pattern for alpha visualization (optional, defaults to black) */
   backgroundPattern?: BackgroundPatternState;
+  /** OCIO config name, color spaces, view and look. A config from a file is only named. */
+  ocio?: OCIOProjectSettings;
   /** Tone mapping, curves, stereo, comparison and effects (absent in older projects) */
   look?: Partial<ViewerLook>;
   /** Playlist state (optional) */
