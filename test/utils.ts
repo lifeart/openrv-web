@@ -121,9 +121,9 @@ export function createSampleCubeLUT(size: number = 2): string {
   const lines = [`TITLE "Test LUT"`, `LUT_3D_SIZE ${size}`, `DOMAIN_MIN 0.0 0.0 0.0`, `DOMAIN_MAX 1.0 1.0 1.0`];
 
   // Generate identity LUT data
-  for (let r = 0; r < size; r++) {
+  for (let b = 0; b < size; b++) {
     for (let g = 0; g < size; g++) {
-      for (let b = 0; b < size; b++) {
+      for (let r = 0; r < size; r++) {
         const rVal = r / (size - 1);
         const gVal = g / (size - 1);
         const bVal = b / (size - 1);

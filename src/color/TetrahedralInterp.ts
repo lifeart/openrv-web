@@ -53,7 +53,7 @@ export function applyLUT3DTetrahedral(lut: LUT3D, r: number, g: number, b: numbe
 
   // Helper to read a color from the LUT data
   const getColor = (ri: number, gi: number, bi: number): [number, number, number] => {
-    const idx = (ri * size * size + gi * size + bi) * 3;
+    const idx = (bi * size * size + gi * size + ri) * 3;
     return [data[idx]!, data[idx + 1]!, data[idx + 2]!];
   };
 

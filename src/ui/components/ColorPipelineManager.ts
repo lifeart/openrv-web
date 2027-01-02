@@ -275,7 +275,7 @@ export class ColorPipelineManager {
             color = this.apply3DLUTStage(color, stage);
           }
 
-          const idx = (r * size * size + g * size + b) * 3;
+          const idx = (b * size * size + g * size + r) * 3;
           data[idx] = color[0];
           data[idx + 1] = color[1];
           data[idx + 2] = color[2];

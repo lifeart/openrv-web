@@ -82,21 +82,24 @@ export function applyColorMatrix(r: number, g: number, b: number, m: Float32Arra
 }
 
 /**
- * Reorder 3D LUT data from R-fastest to B-fastest order.
+ * Turn 3D LUT data with blue as the fastest axis into data with red as the
+ * fastest axis, or back.
  *
- * Many formats (3dl, csp, itx, look, nk, mga) store data with R varying fastest:
- *   for b in [0..N): for g in [0..N): for r in [0..N): data[b][g][r]
+ * In a LUT3D red changes fastest, then green, then blue, which is also the
+ * order of a WebGL 3D texture:
+ *   data[(b * size * size + g * size + r) * 3]
  *
- * The internal representation (matching .cube convention) uses B varying fastest:
- *   for r in [0..N): for g in [0..N): for b in [0..N): data[r][g][b]
+ * The .cube, .csp, .itx, .look, Houdini and RV 3D files are in this order.
+ * The .3dl (Lustre, Flame), .mga (Pandora) and Nuke Vectorfield files are not:
+ * there blue changes fastest.
  */
-export function reorderRFastestToBFastest(data: Float32Array, size: number): Float32Array {
+export function swapRedBlueAxes(data: Float32Array, size: number): Float32Array {
   const result = new Float32Array(data.length);
-  for (let r = 0; r < size; r++) {
+  for (let b = 0; b < size; b++) {
     for (let g = 0; g < size; g++) {
-      for (let b = 0; b < size; b++) {
-        const srcIdx = (b * size * size + g * size + r) * 3;
-        const dstIdx = (r * size * size + g * size + b) * 3;
+      for (let r = 0; r < size; r++) {
+        const srcIdx = (r * size * size + g * size + b) * 3;
+        const dstIdx = (b * size * size + g * size + r) * 3;
         result[dstIdx] = data[srcIdx]!;
         result[dstIdx + 1] = data[srcIdx + 1]!;
         result[dstIdx + 2] = data[srcIdx + 2]!;

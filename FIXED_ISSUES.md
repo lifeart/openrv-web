@@ -5675,3 +5675,21 @@ A subsequent review preferred structural enforcement over a runtime warning, on 
 **Tests added**: `EXRLayers.reference.test.ts` with files from the OpenEXR library (`scripts/generate-exr-layer-fixtures.py`), `EXR-DEEPREF-006`, `CH-071b`.
 
 **Verification**: the default picture of all 97 files in openexr-images is unchanged. Every layer of five of them, 27 in all, equals the values the OpenEXR library reads.
+
+---
+
+## Issue #612: 3D LUTs in .csp, .itx, .look and Houdini files mixed up red and blue
+
+**Root cause** (`LUTFormats.ts`, `LUTLoader.ts`): two parts of the code disagreed on the order of the values in a 3D LUT. The GPU takes red as the fastest axis, as `.cube` files store it. The parsers and the CPU lookup took blue as the fastest axis and named `.cube` as the reason.
+- `.csp`, `.itx`, `.look` and Houdini `.lut` files have red fastest. The parsers turned that around, so on screen the red input was looked up on the blue axis and the other way round. Gray stayed right, colors did not.
+- The CPU lookup (`applyLUT3D`, `applyLUT3DTetrahedral`) read `.cube` files with the axes mixed up. It is used where there is no WebGL2, and for `.csp` files with a curve before the cube.
+- `.3dl`, `.mga` and Nuke Vectorfield files have blue fastest. Here the two mistakes cancelled out.
+
+Also in `.3dl` files:
+- The highest value in the file counted as white. A print film LUT, where white is below the highest code, became too bright. Now the bit depth decides.
+- Files from Lustre, with `3DMESH` and `Mesh` lines, failed to open.
+- Decimal values were read as 0 without an error.
+
+**Fix**: a `LUT3D` always has red as the fastest axis, and only the parsers of files with blue fastest convert the data. The order of each format was checked against the readers of OpenColorIO and OpenRV. `sample/test_lut.cube` was written in the wrong order too: it is a warm tint again.
+
+**Tests added**: `LAXIS-001` for nine formats, `LAXIS-GPU-001` (the same LUT as `.cube`, `.itx`, `.csp` and `.3dl` on a real GPU and on the CPU), `L3DL-014` to `L3DL-018`.
