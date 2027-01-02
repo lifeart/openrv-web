@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createLookSetters } from '../../../test/lookSetters';
 import { SessionSerializer, type SessionComponents } from './SessionSerializer';
 import { PaintEngine } from '../../paint/PaintEngine';
 import { DEFAULT_TONE_MAPPING_STATE, DEFAULT_GAMUT_MAPPING_STATE } from '../../core/types/effects';
@@ -127,6 +128,7 @@ function createMockComponents(): SessionComponents {
       isOCIOEnabled: vi.fn().mockReturnValue(false),
       getDisplayColorState: vi.fn().mockReturnValue({ ...DEFAULT_DISPLAY_COLOR_STATE }),
       getGamutMappingState: vi.fn().mockReturnValue({ ...DEFAULT_GAMUT_MAPPING_STATE }),
+      ...createLookSetters(),
       getToneMappingState: vi.fn().mockReturnValue({ ...DEFAULT_TONE_MAPPING_STATE }),
       getGhostFrameState: vi.fn().mockReturnValue({ ...DEFAULT_GHOST_FRAME_STATE }),
       getStereoState: vi.fn().mockReturnValue({ ...DEFAULT_STEREO_STATE }),
@@ -336,73 +338,27 @@ describe('Issue #126: node graph persisted in .orvproject', () => {
 // Issue #130: Effects-tab gaps reported in getSerializationGaps
 // =================================================================
 
-describe('Issue #130: effects-tab gaps in getSerializationGaps', () => {
-  it('ISS-130-001: reports deinterlace, film emulation, perspective, stabilization, uncrop gaps', () => {
+describe('Issue #130: effects-tab states are saved', () => {
+  it('ISS-130-001: deinterlace, film emulation, stabilization and uncrop survive a save and a load', async () => {
     const components = createMockComponents();
-    const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
+    const viewer = components.viewer as any;
+    const deinterlace = { method: 'weave', fieldOrder: 'bff', enabled: true };
+    const uncrop = { ...viewer.getUncropState(), enabled: true, padding: 40 };
+    viewer.getDeinterlaceParams.mockReturnValue(deinterlace);
+    viewer.getFilmEmulationParams.mockReturnValue({ enabled: true, stock: 'kodak-portra-400', intensity: 70 });
+    viewer.getStabilizationParams.mockReturnValue({ enabled: true, smoothingStrength: 80 });
+    viewer.getUncropState.mockReturnValue(uncrop);
 
-    const names = gaps.map((g) => g.name);
-    expect(names).toContain('Deinterlace');
-    expect(names).toContain('Film emulation');
-    expect(names).toContain('Perspective correction');
-    expect(names).toContain('Stabilization');
-    expect(names).toContain('Uncrop');
-  });
+    await SessionSerializer.fromJSON(SessionSerializer.toJSON(components, 'Test'), components);
 
-  it('ISS-130-002: effects gaps report inactive when at defaults', () => {
-    const components = createMockComponents();
-    const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-
-    const effectGaps = gaps.filter((g) =>
-      ['Deinterlace', 'Film emulation', 'Perspective correction', 'Stabilization', 'Uncrop'].includes(g.name),
+    expect(viewer.setDeinterlaceParams).toHaveBeenCalledWith(deinterlace);
+    expect(viewer.setFilmEmulationParams).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true, stock: 'kodak-portra-400', intensity: 70 }),
     );
-    for (const gap of effectGaps) {
-      expect(gap.isActive).toBe(false);
-    }
-  });
-
-  it('ISS-130-003: deinterlace gap is active when enabled', () => {
-    const components = createMockComponents();
-    (components.viewer as any).getDeinterlaceParams.mockReturnValue({
-      method: 'bob',
-      fieldOrder: 'tff',
-      enabled: true,
-    });
-
-    const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-    const gap = gaps.find((g) => g.name === 'Deinterlace')!;
-    expect(gap.isActive).toBe(true);
-  });
-
-  it('ISS-130-004: film emulation gap is active when enabled', () => {
-    const components = createMockComponents();
-    (components.viewer as any).getFilmEmulationParams.mockReturnValue({
-      enabled: true,
-      stock: 'kodak-portra-400',
-      intensity: 1.0,
-    });
-
-    const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-    const gap = gaps.find((g) => g.name === 'Film emulation')!;
-    expect(gap.isActive).toBe(true);
-  });
-
-  it('ISS-130-005: stabilization gap is active when enabled', () => {
-    const components = createMockComponents();
-    (components.viewer as any).getStabilizationParams.mockReturnValue({ enabled: true, smoothingStrength: 50 });
-
-    const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-    const gap = gaps.find((g) => g.name === 'Stabilization')!;
-    expect(gap.isActive).toBe(true);
-  });
-
-  it('ISS-130-006: uncrop gap is active when uncrop is active', () => {
-    const components = createMockComponents();
-    (components.viewer as any).isUncropActive.mockReturnValue(true);
-
-    const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-    const gap = gaps.find((g) => g.name === 'Uncrop')!;
-    expect(gap.isActive).toBe(true);
+    expect(viewer.setStabilizationParams).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true, smoothingStrength: 80 }),
+    );
+    expect(viewer.setUncropState).toHaveBeenCalledWith(uncrop);
   });
 });
 

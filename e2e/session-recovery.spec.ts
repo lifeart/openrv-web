@@ -4,6 +4,7 @@ import {
   SAMPLE_IMAGE,
   loadImageFile,
   getSessionState,
+  getToneMappingState,
   waitForTestHelper,
   waitForMediaLoaded,
 } from './fixtures';
@@ -298,6 +299,30 @@ test.describe('Session Recovery - Blob URL Handling', () => {
     // Load button should now be enabled
     await expect(loadButton).toBeEnabled();
     // Cleanup handled by afterEach
+  });
+
+  test('RECOVERY-E008b: tone mapping and curves survive a load and a save', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('#app');
+    await waitForTestHelper(page);
+
+    const curves = { red: { enabled: true, points: [0, 0.5, 1].map((x) => ({ x, y: x === 0.5 ? 0.7 : x })) } };
+    const look = { toneMapping: { enabled: true, operator: 'agx' }, curves };
+    const withLook = { ...createTestProjectState({ name: 'Look' }), media: [], look };
+    const projectInput = page.locator('input[type="file"][accept*=".orvproject"]');
+    await projectInput.setInputFiles(saveTempProject(withLook, 'test-look.orvproject'));
+    await expect.poll(() => getToneMappingState(page)).toMatchObject({ enabled: true, operator: 'agx' });
+
+    const downloading = page.waitForEvent('download');
+    await page.locator('button[title="Save project"]').click();
+    const saved = JSON.parse(fs.readFileSync(await (await downloading).path(), 'utf8'));
+    expect(saved.look.toneMapping).toMatchObject({ enabled: true, operator: 'agx' });
+    expect(saved.look.curves.red.points).toEqual(curves.red.points);
+
+    // A project of an older version holds no look: nothing of the last one stays
+    const older = { ...createTestProjectState({ name: 'Older' }), media: [] };
+    await projectInput.setInputFiles(saveTempProject(older, 'test-older.orvproject'));
+    await expect.poll(() => getToneMappingState(page)).toMatchObject({ enabled: false, operator: 'off' });
   });
 
   test('RECOVERY-E008: successfully reload file loads media', async ({ page }) => {

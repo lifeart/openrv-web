@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { createLookSetters } from '../test/lookSetters';
 import { AppPersistenceManager, type PersistenceManagerContext } from './AppPersistenceManager';
 import { SessionSerializer } from './core/session/SessionSerializer';
 import * as Modal from './ui/components/shared/Modal';
@@ -81,6 +82,7 @@ function createMockContext(overrides?: Partial<PersistenceManagerContext>): Pers
       getLUTIntensity: () => 1.0,
       getPARState: () => ({ enabled: true, par: 1.4667, preset: 'custom' }),
       getBackgroundPatternState: () => ({ pattern: 'checker', checkerSize: 16 }),
+      ...createLookSetters(),
       getToneMappingState: () => ({ enabled: true, operator: 'reinhard' }),
       getGhostFrameState: () => ({ enabled: false }),
       getStereoState: () => ({ mode: 'off' }),
@@ -226,6 +228,7 @@ function createMockContext(overrides?: Partial<PersistenceManagerContext>): Pers
 describe('AppPersistenceManager - issue #119: saveProject surfaces warnings', () => {
   it('calls showAlert with warning when active serialization gaps exist', async () => {
     const ctx = createMockContext();
+    (ctx.viewer as any).isOCIOEnabled = () => true;
     const manager = new AppPersistenceManager(ctx);
 
     // Mock saveToFile to prevent actual file download
@@ -233,13 +236,12 @@ describe('AppPersistenceManager - issue #119: saveProject surfaces warnings', ()
 
     await manager.saveProject();
 
-    // The mock viewer has tone mapping active, so there should be gaps
     const showAlertFn = Modal.showAlert as ReturnType<typeof vi.fn>;
     const warningCalls = showAlertFn.mock.calls.filter(
       (call: any[]) => call[1]?.type === 'warning' && call[1]?.title === 'Save Warning',
     );
     expect(warningCalls.length).toBe(1);
-    expect(warningCalls[0]![0]).toContain('Tone mapping');
+    expect(warningCalls[0]![0]).toContain('OCIO');
 
     saveToFileSpy.mockRestore();
   });
@@ -367,6 +369,7 @@ describe('SessionSerializer.fromJSON - issue #121: clears session before import'
       setZoom: vi.fn(),
       setPan: vi.fn(),
       getSerializationGaps: () => [],
+      ...createLookSetters(),
       getToneMappingState: () => ({ enabled: false, operator: 'off' }),
       getGhostFrameState: () => ({ enabled: false }),
       getStereoState: () => ({ mode: 'off' }),
@@ -516,6 +519,7 @@ describe('Session.setPlaybackState - issue #122: restores currentSourceIndex', (
       setBackgroundPatternState: vi.fn(),
       setZoom: vi.fn(),
       setPan: vi.fn(),
+      ...createLookSetters(),
       getToneMappingState: () => ({ enabled: false, operator: 'off' }),
       getGhostFrameState: () => ({ enabled: false }),
       getStereoState: () => ({ mode: 'off' }),

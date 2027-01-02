@@ -263,7 +263,7 @@ Once the session is verified, save it in the native format:
 
 ### .orvproject Format
 
-OpenRV Web's native session format is a JSON file containing the `SessionState`. Note that some viewer states are not yet included in the serialized output; see [Known Omissions](../advanced/session-management.md#known-omissions). The `SessionSerializer` handles:
+OpenRV Web's native session format is a JSON file containing the `SessionState`. The OCIO configuration and the display profile are not part of it; see [Known Omissions](../advanced/session-management.md#known-omissions). The `SessionSerializer` handles:
 
 - **Save**: `toJSON()` collects state from the session, paint engine, and viewer. Blob URLs are detected and flagged with `requiresReload: true` to prevent saving invalid URLs
 - **Load**: `loadFromFile()` validates the JSON structure, checks the schema version, and applies migrations if needed. For media with `requiresReload: true`, a file reload dialog prompts the user to re-select each file

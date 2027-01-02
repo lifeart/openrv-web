@@ -522,6 +522,9 @@ export class App {
       lensControl: this.controls.lensControl,
       noiseReductionControl: this.controls.noiseReductionControl,
       watermarkControl: this.controls.watermarkControl,
+      parControl: this.controls.parControl,
+      backgroundPatternControl: this.controls.backgroundPatternControl,
+      syncLookControls: (look) => this.controls.syncLook(look),
       playlistManager: this.controls.playlistManager,
       cacheManager: this.cacheManager,
     });

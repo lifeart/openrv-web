@@ -3569,6 +3569,7 @@ export class Viewer implements ViewerAccessor {
 
   resetToneMappingState(): void {
     this.colorPipeline.resetToneMappingState();
+    this.glRendererManager.setToneMappingState(this.colorPipeline.getToneMappingState());
     this.notifyEffectsChanged();
     this.scheduleRender();
   }
