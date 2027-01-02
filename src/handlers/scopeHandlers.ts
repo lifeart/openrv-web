@@ -27,7 +27,12 @@ export function updateHistogram(context: SessionBridgeContext, scopeData?: Scope
   const data = scopeData !== undefined ? scopeData : getScopeData(context);
   if (!data) return;
 
-  if (data.floatData && histogram.isHDRActive()) {
+  // Counting looks at every pixel of the image: not while it plays
+  histogram.setInvalidCounts(context.getSession().isPlaying ? null : context.getViewer().getInvalidPixelCounts());
+
+  if (histogram.getAxis() === 'stops') {
+    histogram.updateStops(data.floatData ?? data.imageData.data);
+  } else if (data.floatData && histogram.isHDRActive()) {
     histogram.updateHDR(data.floatData, data.width, data.height);
   } else {
     histogram.update(data.imageData);

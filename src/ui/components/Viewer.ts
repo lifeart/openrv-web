@@ -4274,6 +4274,11 @@ export class Viewer implements ViewerAccessor {
     return this.pixelSamplingManager.getImageData();
   }
 
+  /** NaN, infinite and negative pixels of the source image; null without float values. */
+  getInvalidPixelCounts(): import('../../scopes/stopsHistogram').InvalidCounts | null {
+    return this.pixelSamplingManager.getInvalidPixelCounts();
+  }
+
   /**
    * Get image data optimized for scope analysis (histogram, waveform, vectorscope).
    * When WebGL is active, returns float data preserving HDR values > 1.0.

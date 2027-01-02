@@ -212,6 +212,28 @@ test.describe('Histogram Log Scale', () => {
   });
 });
 
+test.describe('Histogram Axis', () => {
+  test('HG-E060: the Stops button fits the axis to the image and back', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('#app');
+    await waitForTestHelper(page);
+    await loadVideoFile(page);
+    await toggleHistogramViaUI(page);
+
+    const histogram = page.locator('.histogram-container');
+    const axisButton = histogram.locator('[data-testid="histogram-axis-button"]');
+    await expect(histogram).toContainText('128');
+
+    await axisButton.click();
+    await expect(axisButton).toHaveAttribute('aria-pressed', 'true');
+    // The limits show up once the new bins are there
+    await expect(histogram.locator('.histogram-footer')).toContainText(/-\d+(\.5)? stops/);
+
+    await axisButton.click();
+    await expect(histogram).toContainText('128');
+  });
+});
+
 test.describe('Histogram Closing', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');

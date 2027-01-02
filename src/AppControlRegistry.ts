@@ -487,6 +487,7 @@ export class AppControlRegistry {
 
     // === QC TAB ===
     contextToolbar.setTabContent('qc', buildQCTab({ registry: this, viewer, addUnsubscriber }));
+    addUnsubscriber(this.histogram.on('axisChanged', () => sessionBridge.scheduleUpdateScopes()));
 
     // === COLOR TAB ===
     contextToolbar.setTabContent('color', buildColorTab({ registry: this, viewer, addUnsubscriber }));
