@@ -571,6 +571,24 @@ describe('buildViewTab', () => {
     expect(menu?.getAttribute('aria-label')).toBe('Timecode Overlay settings');
   });
 
+  it('tells from the start which overlays are on, and follows changes', () => {
+    const deps = createTestDeps();
+    const result = buildViewTab(deps);
+    const pressed = () =>
+      [...result.overlaysMenu.panel.querySelectorAll<HTMLButtonElement>('button[data-testid$="-toggle-btn"]')].map(
+        (button) => [button.getAttribute('aria-pressed'), String(button.classList.contains('active'))],
+      );
+
+    expect(pressed().length).toBeGreaterThan(0);
+    for (const [aria, active] of pressed()) expect(aria).toBe(active);
+
+    const timecode = result.overlaysMenu.panel.querySelector('[data-testid="timecode-overlay-toggle-btn"]')!;
+    for (const enabled of [true, false]) {
+      deps.timecodeOverlay.emit('stateChanged', { ...deps.timecodeOverlay.getState(), enabled });
+      expect(timecode.getAttribute('aria-pressed')).toBe(String(enabled));
+    }
+  });
+
   it('opens the FPS settings menu on right-click', () => {
     const deps = createTestDeps();
 

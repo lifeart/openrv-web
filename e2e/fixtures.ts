@@ -49,6 +49,8 @@ export interface SessionState {
 
 export interface ViewerState {
   zoom: number;
+  /** Screen pixels per image pixel: 1 is 100% in the zoom menu. */
+  pixelRatio: number;
   panX: number;
   panY: number;
   wipeMode: 'off' | 'horizontal' | 'vertical' | 'quad' | 'splitscreen-h' | 'splitscreen-v';
@@ -993,7 +995,7 @@ export async function getPaintState(page: Page): Promise<PaintState> {
  */
 export async function waitForTestHelper(page: Page): Promise<boolean> {
   try {
-    await page.waitForFunction(() => !!window.__OPENRV_TEST__, { timeout: 5000 });
+    await page.waitForFunction(() => !!window.__OPENRV_TEST__, undefined, { timeout: 5000 });
     return true;
   } catch {
     return false;
@@ -1073,9 +1075,10 @@ export async function loadSecondVideoFile(page: Page): Promise<void> {
   const fileInput = page.locator('input[type="file"]').first();
   await fileInput.setInputFiles(filePath);
 
-  // Wait for media state to confirm load, then first frame decoded
+  // The first source stays current at its frame, so wait for the comparison
+  // that the second source makes available.
   await waitForMediaLoaded(page);
-  await waitForFrame(page, 1);
+  await waitForABCompareAvailable(page, true, 10000);
 }
 
 export async function loadImageFile(page: Page): Promise<void> {
@@ -1673,6 +1676,7 @@ export async function captureViewerScreenshotClean(page: Page): Promise<Buffer> 
       '.ab-indicator',
       '.color-controls-panel',
       '[data-testid="lut-pipeline-panel"]',
+      '[data-testid="fps-indicator"]',
     ];
     for (const sel of overlaySelectors) {
       const el = document.querySelector(sel) as HTMLElement | null;
@@ -1692,6 +1696,7 @@ export async function captureViewerScreenshotClean(page: Page): Promise<Buffer> 
       '.ab-indicator',
       '.color-controls-panel',
       '[data-testid="lut-pipeline-panel"]',
+      '[data-testid="fps-indicator"]',
     ];
     for (const sel of overlaySelectors) {
       const el = document.querySelector(sel) as HTMLElement | null;
@@ -2367,7 +2372,7 @@ export async function waitForZoomLevel(
   await page.waitForFunction(
     ({ level: l, tolerance: t }) => {
       const state = (window as any).__OPENRV_TEST__?.getViewerState();
-      return state != null && Math.abs(state.zoom - l) <= t;
+      return state != null && Math.abs(state.pixelRatio - l) <= t;
     },
     { level, tolerance },
     { timeout },
@@ -2811,6 +2816,25 @@ export async function openKeyboardShortcutsDialog(page: Page): Promise<void> {
 }
 
 /**
+ * Toggle the histogram or the waveform with its key.
+ *
+ * H and W reach the scopes only on the QC tab; on the other tabs they fit the
+ * image to the window. The tab that was open is opened again afterwards.
+ */
+export async function toggleScopeByKey(page: Page, scope: 'histogram' | 'waveform'): Promise<void> {
+  const tab = await page.locator('button[data-tab-id][aria-selected="true"]').getAttribute('data-tab-id');
+  if (tab !== 'qc') {
+    await page.click('button[data-tab-id="qc"]');
+    await waitForTabActive(page, 'qc');
+  }
+  await page.keyboard.press(scope === 'histogram' ? 'h' : 'w');
+  if (tab && tab !== 'qc') {
+    await page.click(`button[data-tab-id="${tab}"]`);
+    await waitForTabActive(page, tab);
+  }
+}
+
+/**
  * Open the custom key bindings dialog via the help dropdown menu.
  */
 export async function openCustomKeyBindingsDialog(page: Page): Promise<void> {
@@ -2853,4 +2877,49 @@ export async function loadRvSessionFile(page: Page, filePath: string): Promise<v
     undefined,
     { timeout: TIMEOUT_LONG },
   );
+}
+
+/**
+ * Count the pixels that differ between two PNG screenshots of the same size.
+ * For parts of the page where Chrome smooths a few edge pixels of the text
+ * differently from one shot to the next.
+ */
+export async function countDifferentPixels(page: Page, a: Buffer, b: Buffer): Promise<number> {
+  return page.evaluate(
+    async ([first, second]) => {
+      const load = async (data: string) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+      };
+      const [p, q] = [await load(first!), await load(second!)];
+      if (p.width !== q.width || p.height !== q.height) return Infinity;
+      let count = 0;
+      for (let i = 0; i < p.data.length; i += 4) {
+        if (p.data[i] !== q.data[i] || p.data[i + 1] !== q.data[i + 1] || p.data[i + 2] !== q.data[i + 2]) count++;
+      }
+      return count;
+    },
+    [a.toString('base64'), b.toString('base64')],
+  );
+}
+
+/**
+ * Wait until the viewer looks different from `before` and return the new
+ * screenshot. The machines of the CI draw in software, so a change can take
+ * longer than a fixed pause allows.
+ */
+export async function captureChangedViewer(page: Page, before: Buffer): Promise<Buffer> {
+  let after = before;
+  await expect
+    .poll(
+      async () => {
+        after = await captureViewerScreenshot(page);
+        return imagesAreDifferent(before, after);
+      },
+      { message: 'the viewer should change', timeout: TIMEOUT_LONG },
+    )
+    .toBe(true);
+  return after;
 }

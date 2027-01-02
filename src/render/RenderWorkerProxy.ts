@@ -1038,8 +1038,14 @@ export class RenderWorkerProxy implements RendererBackend, WorkerProxyRendererSu
     this.hasDirtyState = true;
   }
 
+  private userTransform = { rotation: 0, flipH: false, flipV: false };
+
   setUserTransform(rotation: number, flipH: boolean, flipV: boolean): void {
-    this.dirtyState.userTransform = { rotation, flipH, flipV };
+    // Called for every frame: only a change asks for a redraw
+    const last = this.userTransform;
+    if (rotation === last.rotation && flipH === last.flipH && flipV === last.flipV) return;
+    this.userTransform = { rotation, flipH, flipV };
+    this.dirtyState.userTransform = this.userTransform;
     this.hasDirtyState = true;
   }
 

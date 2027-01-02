@@ -47,7 +47,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // Verify media loaded
       state = await getSessionState(page);
@@ -62,7 +64,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // Verify canvas has content
       const afterScreenshot = await captureViewerScreenshot(page);
@@ -74,7 +78,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // The test EXR is 32x32
       // We can verify this by checking the session state or info panel
@@ -87,7 +93,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR_SMALL);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       const state = await getSessionState(page);
       expect(state.hasMedia).toBe(true);
@@ -100,7 +108,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // Capture initial state
       const beforeScreenshot = await captureViewerScreenshot(page);
@@ -139,7 +149,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // The test EXR has a red gradient from 0 to 2.0
       // With default exposure, bright areas should be clipped
@@ -191,7 +203,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       let state = await getSessionState(page);
       expect(state.hasMedia).toBe(true);
@@ -220,7 +234,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // Capture before zoom
       const beforeZoom = await captureViewerScreenshot(page);
@@ -254,7 +270,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // Switch to red channel via channel dropdown (Shift+R is reserved for rotation).
       const channelButton = page.locator('[data-testid="channel-select-button"]');
@@ -287,7 +305,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // Toggle histogram via scopes dropdown (H key is contextual)
       await page.click('button[data-tab-id="qc"]');
@@ -307,7 +327,9 @@ test.describe('EXR Format Support', () => {
       const filePath = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       // Toggle waveform via scopes dropdown (W key is contextual)
       await page.click('button[data-tab-id="qc"]');
@@ -329,7 +351,9 @@ test.describe('EXR Format Support', () => {
       const filePath1 = path.resolve(process.cwd(), SAMPLE_EXR);
       const fileInput = page.locator('input[type="file"]').first();
       await fileInput.setInputFiles(filePath1);
-      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 5000 });
+      await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+        timeout: 5000,
+      });
 
       let state = await getSessionState(page);
       expect(state.hasMedia).toBe(true);

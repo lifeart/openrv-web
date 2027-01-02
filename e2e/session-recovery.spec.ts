@@ -129,9 +129,7 @@ test.describe('Session Recovery - Blob URL Handling', () => {
     // Set up download handler to capture the saved project file
     const downloadPromise = page.waitForEvent('download', { timeout: 10000 });
 
-    // Click Save button using data-testid (more reliable than title attribute)
-    const saveButton = page.locator('[data-testid="save-button"]');
-    await saveButton.click();
+    await page.getByRole('button', { name: 'Save project' }).click();
 
     // Get the downloaded file
     const download = await downloadPromise;
@@ -160,7 +158,7 @@ test.describe('Session Recovery - Blob URL Handling', () => {
     const projectPath = saveTempProject(projectState, 'test-recovery.orvproject');
 
     // Open the project file using the project input
-    const projectInput = page.locator('input[accept=".orvproject"]');
+    const projectInput = page.locator('input[type="file"][accept*=".orvproject"]');
     await projectInput.setInputFiles(projectPath);
 
     // Wait for file reload dialog to appear (using data-testid for reliability)
@@ -184,7 +182,7 @@ test.describe('Session Recovery - Blob URL Handling', () => {
     const projectPath = saveTempProject(projectState, 'test-skip.orvproject');
 
     // Open the project file
-    const projectInput = page.locator('input[accept=".orvproject"]');
+    const projectInput = page.locator('input[type="file"][accept*=".orvproject"]');
     await projectInput.setInputFiles(projectPath);
 
     // Wait for file reload dialog (using data-testid for reliability)
@@ -215,7 +213,7 @@ test.describe('Session Recovery - Blob URL Handling', () => {
     const projectPath = saveTempProject(projectState, 'test-mismatch.orvproject');
 
     // Open the project file
-    const projectInput = page.locator('input[accept=".orvproject"]');
+    const projectInput = page.locator('input[type="file"][accept*=".orvproject"]');
     await projectInput.setInputFiles(projectPath);
 
     // Wait for file reload dialog (using data-testid for reliability)
@@ -248,7 +246,7 @@ test.describe('Session Recovery - Blob URL Handling', () => {
     const projectPath = saveTempProject(projectState, 'test-match.orvproject');
 
     // Open the project file
-    const projectInput = page.locator('input[accept=".orvproject"]');
+    const projectInput = page.locator('input[type="file"][accept*=".orvproject"]');
     await projectInput.setInputFiles(projectPath);
 
     // Wait for file reload dialog (using data-testid for reliability)
@@ -281,7 +279,7 @@ test.describe('Session Recovery - Blob URL Handling', () => {
     const projectPath = saveTempProject(projectState, 'test-button.orvproject');
 
     // Open the project file
-    const projectInput = page.locator('input[accept=".orvproject"]');
+    const projectInput = page.locator('input[type="file"][accept*=".orvproject"]');
     await projectInput.setInputFiles(projectPath);
 
     // Wait for file reload dialog (using data-testid for reliability)
@@ -315,7 +313,7 @@ test.describe('Session Recovery - Blob URL Handling', () => {
     const projectPath = saveTempProject(projectState, 'test-load.orvproject');
 
     // Open the project file
-    const projectInput = page.locator('input[accept=".orvproject"]');
+    const projectInput = page.locator('input[type="file"][accept*=".orvproject"]');
     await projectInput.setInputFiles(projectPath);
 
     // Wait for file reload dialog (using data-testid for reliability)

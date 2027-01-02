@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import {
   loadVideoFile,
   waitForTestHelper,
@@ -17,6 +17,22 @@ import {
  * 2. Proper z-index stacking for multiple open menus
  * 3. Auto-closing other menus when opening a new one
  */
+
+/** Zoom menu items in order. */
+const ZOOM_ITEMS = ['Fit All', 'Fit Width', 'Fit Height', '25%', '50%', '100%', '200%', '400%'];
+
+function zoomIndex(label: string): number {
+  const index = ZOOM_ITEMS.indexOf(label);
+  if (index < 0) throw new Error(`No zoom item "${label}"`);
+  return index;
+}
+
+/** Press ArrowDown from the first item of the open zoom menu until `label` is highlighted. */
+async function arrowDownToZoom(page: Page, label: string): Promise<void> {
+  for (let i = 0; i < zoomIndex(label); i++) {
+    await page.keyboard.press('ArrowDown');
+  }
+}
 
 test.describe('Dropdown Menu Keyboard Navigation', () => {
   test.beforeEach(async ({ page }) => {
@@ -100,10 +116,7 @@ test.describe('Dropdown Menu Keyboard Navigation', () => {
     const dropdown = page.locator('[data-testid="zoom-dropdown"]');
     await expect(dropdown).toBeVisible();
 
-    // Navigate to 100% option (index 3: Fit, 25%, 50%, 100%)
-    await page.keyboard.press('ArrowDown'); // 25%
-    await page.keyboard.press('ArrowDown'); // 50%
-    await page.keyboard.press('ArrowDown'); // 100%
+    await arrowDownToZoom(page, '100%');
 
     // Press Enter to select
     await page.keyboard.press('Enter');
@@ -311,6 +324,7 @@ test.describe('Dropdown Menu Item Selection', () => {
 
     expect(state).not.toBeNull();
     expect(state.zoom).toBeGreaterThan(initialState.zoom);
+    expect(state.pixelRatio).toBeCloseTo(2, 1);
     await expect(zoomButton).toContainText('200%');
   });
 
@@ -349,41 +363,36 @@ test.describe('Dropdown Menu Item Selection', () => {
     const dropdown = page.locator('[data-testid="zoom-dropdown"]');
     const items = dropdown.locator('button');
 
-    // Navigate to 50% (index 2: Fit, 25%, 50%)
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
+    await arrowDownToZoom(page, '50%');
 
     // Ensure keyboard navigation actually moved selection before pressing Enter
-    await expect(items.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await expect(items.nth(zoomIndex('50%'))).toHaveAttribute('aria-selected', 'true');
 
     // Select with Enter
     await page.keyboard.press('Enter');
-    await waitForZoomLevel(page, 0.5, 0.1);
+    await waitForZoomLevel(page, 0.5, 0.01);
 
-    // Verify zoom state moved down from initial fit/default value.
+    // Verify the picture is shown at half size.
     const state = await page.evaluate(() => {
       return (window as any).__OPENRV_TEST__?.getViewerState?.() ?? null;
     });
 
     expect(state).not.toBeNull();
-    expect(state.zoom).toBeLessThan(initialState.zoom);
+    expect(state.pixelRatio).not.toBeCloseTo(initialState.pixelRatio, 2);
+    expect(state.pixelRatio).toBeCloseTo(0.5, 1);
   });
 
   test('DM-E023: selected item is visually highlighted', async ({ page }) => {
     // Set zoom to 100% first
-    await page.evaluate(() => {
-      (window as any).__OPENRV_TEST__?.mutations?.setViewerZoom(1);
-    });
+    const zoomButton = page.locator('[data-testid="zoom-control-button"]');
+    const dropdown = page.locator('[data-testid="zoom-dropdown"]');
+    const option100 = dropdown.locator('button', { hasText: '100%' });
+    await zoomButton.click();
+    await option100.click();
     await waitForZoomLevel(page, 1.0, 0.01);
 
-    // Open zoom dropdown
-    const zoomButton = page.locator('[data-testid="zoom-control-button"]');
+    // Open the menu again
     await zoomButton.click();
-
-    const dropdown = page.locator('[data-testid="zoom-dropdown"]');
-
-    // Find the 100% option
-    const option100 = dropdown.locator('button', { hasText: '100%' });
 
     // It should have a highlighted background style
     const bgColor = await option100.evaluate((el) => {
@@ -411,7 +420,6 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
       return (window as any).__OPENRV_TEST__?.getViewerState?.() ?? null;
     });
     expect(initialState).not.toBeNull();
-    const initialZoom = initialState.zoom;
 
     // Open zoom dropdown by clicking button
     const zoomButton = page.locator('[data-testid="zoom-control-button"]');
@@ -423,17 +431,13 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
 
     // Get all items text to know what we're selecting
     const itemTexts = await dropdown.locator('button').allTextContents();
-    // Items are: Fit, 25%, 50%, 100%, 200%, 400%
+    expect(itemTexts.map((text) => text.trim())).toEqual(ZOOM_ITEMS);
 
-    // Navigate down 4 times to reach 200% (index 4)
-    await page.keyboard.press('ArrowDown'); // -> 25%
-    await page.keyboard.press('ArrowDown'); // -> 50%
-    await page.keyboard.press('ArrowDown'); // -> 100%
-    await page.keyboard.press('ArrowDown'); // -> 200%
+    await arrowDownToZoom(page, '200%');
 
     // Verify the 200% item is highlighted (aria-selected)
     const items = dropdown.locator('button');
-    const item200 = items.nth(4);
+    const item200 = items.nth(zoomIndex('200%'));
     await expect(item200).toHaveAttribute('aria-selected', 'true');
     await expect(item200).toContainText('200%');
 
@@ -452,7 +456,7 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
       return (window as any).__OPENRV_TEST__?.getViewerState?.() ?? null;
     });
     expect(newState).not.toBeNull();
-    expect(newState.zoom).toBeCloseTo(2.0, 1);
+    expect(newState.pixelRatio).toBeCloseTo(2.0, 1);
   });
 
   test('DM-E041: navigate up from middle of list', async ({ page }) => {
@@ -463,21 +467,18 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
     const dropdown = page.locator('[data-testid="zoom-dropdown"]');
     const items = dropdown.locator('button');
 
-    // Navigate down to 100% (index 3)
-    await page.keyboard.press('ArrowDown'); // -> 25%
-    await page.keyboard.press('ArrowDown'); // -> 50%
-    await page.keyboard.press('ArrowDown'); // -> 100%
+    await arrowDownToZoom(page, '100%');
 
     // Verify 100% is selected
-    await expect(items.nth(3)).toHaveAttribute('aria-selected', 'true');
+    await expect(items.nth(zoomIndex('100%'))).toHaveAttribute('aria-selected', 'true');
 
-    // Navigate up twice to 25% (index 1)
+    // Navigate up twice to 25%
     await page.keyboard.press('ArrowUp'); // -> 50%
     await page.keyboard.press('ArrowUp'); // -> 25%
 
     // Verify 25% is now selected
-    await expect(items.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(items.nth(3)).toHaveAttribute('aria-selected', 'false');
+    await expect(items.nth(zoomIndex('25%'))).toHaveAttribute('aria-selected', 'true');
+    await expect(items.nth(zoomIndex('100%'))).toHaveAttribute('aria-selected', 'false');
 
     // Select 25%
     await page.keyboard.press('Enter');
@@ -487,7 +488,7 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
     const state = await page.evaluate(() => {
       return (window as any).__OPENRV_TEST__?.getViewerState?.() ?? null;
     });
-    expect(state.zoom).toBeCloseTo(0.25, 2);
+    expect(state.pixelRatio).toBeCloseTo(0.25, 2);
   });
 
   test('DM-E042: keyboard navigation does not go past boundaries', async ({ page }) => {
@@ -568,15 +569,11 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
     const items = dropdown.locator('button');
 
     // Rapidly press down multiple times
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown'); // Should be at 400% (last item, index 5)
+    await arrowDownToZoom(page, '400%'); // the last item
 
     // Verify last item is selected
-    await expect(items.nth(5)).toHaveAttribute('aria-selected', 'true');
-    await expect(items.nth(5)).toContainText('400%');
+    await expect(items.nth(zoomIndex('400%'))).toHaveAttribute('aria-selected', 'true');
+    await expect(items.nth(zoomIndex('400%'))).toContainText('400%');
 
     // Select it
     await page.keyboard.press('Enter');
@@ -590,8 +587,7 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
       return (window as any).__OPENRV_TEST__?.getViewerState?.() ?? null;
     });
     expect(state).not.toBeNull();
-    expect(state.zoom).toBeGreaterThan(3.8);
-    expect(state.zoom).toBeLessThanOrEqual(4.1);
+    expect(state.pixelRatio).toBeCloseTo(4, 1);
   });
 
   test('DM-E045: Escape cancels navigation without changing state', async ({ page }) => {
@@ -601,10 +597,7 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
     // First, set zoom to 100% using the dropdown
     await zoomButton.click();
 
-    // Navigate to 100% (index 3: Fit, 25%, 50%, 100%)
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
+    await arrowDownToZoom(page, '100%');
     await page.keyboard.press('Enter');
     await waitForZoomLevel(page, 1.0, 0.1);
 
@@ -615,8 +608,8 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
     await zoomButton.click();
     await expect(dropdown).toBeVisible();
 
-    // Navigate to a different item (200%)
-    await page.keyboard.press('ArrowDown'); // -> 200%
+    // Navigate to a different item
+    await page.keyboard.press('ArrowDown');
 
     // Press Escape to cancel
     await page.keyboard.press('Escape');
@@ -628,7 +621,7 @@ test.describe('Dropdown Keyboard Navigation End-to-End', () => {
     const state = await page.evaluate(() => {
       return (window as any).__OPENRV_TEST__?.getViewerState?.() ?? null;
     });
-    expect(state.zoom).toBeCloseTo(1.0, 1);
+    expect(state.pixelRatio).toBeCloseTo(1.0, 1);
 
     // Button should still show 100%
     await expect(zoomButton).toContainText('100%');
@@ -771,7 +764,7 @@ test.describe('Dropdown Selection/Deselection', () => {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
 
-    // Third item (50%) should be selected
+    // Third item should be selected
     await expect(items.nth(2)).toHaveAttribute('aria-selected', 'true');
 
     // Press ArrowUp
@@ -872,8 +865,7 @@ test.describe('Dropdown Selection/Deselection', () => {
     const dropdown = page.locator('[data-testid="zoom-dropdown"]');
     const items = dropdown.locator('button');
 
-    // Hover over 100% item (index 3)
-    await items.nth(3).hover();
+    await items.nth(zoomIndex('100%')).hover();
     await page.waitForTimeout(50);
 
     // Press Enter
@@ -891,8 +883,7 @@ test.describe('Dropdown Selection/Deselection', () => {
     const dropdown = page.locator('[data-testid="zoom-dropdown"]');
     const items = dropdown.locator('button');
 
-    // Click 200% item (index 4)
-    await items.nth(4).click();
+    await items.nth(zoomIndex('200%')).click();
 
     // Dropdown closed and 200% selected
     await expect(dropdown).not.toBeVisible();
@@ -906,24 +897,24 @@ test.describe('Dropdown Selection/Deselection', () => {
     const dropdown = page.locator('[data-testid="zoom-dropdown"]');
     const items = dropdown.locator('button');
 
-    // Keyboard: down twice (to 50%)
+    // Keyboard: down twice
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await expect(items.nth(2)).toHaveAttribute('aria-selected', 'true');
 
-    // Mouse: hover 200% (index 4)
+    // Mouse: hover the fifth item
     await items.nth(4).hover();
     await expect(items.nth(4)).toHaveAttribute('aria-selected', 'true');
 
-    // Keyboard: up (to 100%)
+    // Keyboard: up
     await page.keyboard.press('ArrowUp');
     await expect(items.nth(3)).toHaveAttribute('aria-selected', 'true');
 
-    // Mouse: hover Fit (index 0)
+    // Mouse: hover the first item
     await items.nth(0).hover();
     await expect(items.nth(0)).toHaveAttribute('aria-selected', 'true');
 
-    // Keyboard: down (to 25%)
+    // Keyboard: down
     await page.keyboard.press('ArrowDown');
     await expect(items.nth(1)).toHaveAttribute('aria-selected', 'true');
 
@@ -1035,7 +1026,7 @@ test.describe('Dropdown Visual Deselection', () => {
     // Select 100%
     await zoomButton.click();
     let items = page.locator('[data-testid="zoom-dropdown"]:visible').locator('button');
-    await items.nth(3).click(); // 100%
+    await items.nth(zoomIndex('100%')).click();
     await waitForZoomLevel(page, 1.0, 0.1);
 
     // Verify zoom is 100%
@@ -1048,7 +1039,7 @@ test.describe('Dropdown Visual Deselection', () => {
     // Select 200%
     await zoomButton.click();
     items = page.locator('[data-testid="zoom-dropdown"]:visible').locator('button');
-    await items.nth(4).click(); // 200%
+    await items.nth(zoomIndex('200%')).click();
     await waitForZoomLevel(page, 2.0, 0.1);
 
     // Verify zoom is 200%
@@ -1093,9 +1084,8 @@ test.describe('Dropdown Visual Deselection', () => {
     // Open dropdown
     await zoomButton.click();
 
-    // Keyboard navigate to 50% (index 2) and select
-    await page.keyboard.press('ArrowDown'); // 25%
-    await page.keyboard.press('ArrowDown'); // 50%
+    // Keyboard navigate to 50% and select
+    await arrowDownToZoom(page, '50%');
     await page.keyboard.press('Enter');
     await waitForZoomLevel(page, 0.5, 0.1);
 
@@ -1104,7 +1094,7 @@ test.describe('Dropdown Visual Deselection', () => {
     // Now mouse click 400%
     await zoomButton.click();
     let items = page.locator('[data-testid="zoom-dropdown"]:visible').locator('button');
-    await items.nth(5).click(); // 400%
+    await items.nth(zoomIndex('400%')).click();
     await waitForZoomLevel(page, 4.0, 0.2);
 
     await expect(zoomButton).toContainText('400%');
@@ -1112,7 +1102,7 @@ test.describe('Dropdown Visual Deselection', () => {
       return (window as any).__OPENRV_TEST__?.getViewerState?.() ?? null;
     });
     expect(state).not.toBeNull();
-    expect(state.zoom).toBeGreaterThan(2);
+    expect(state.pixelRatio).toBeCloseTo(4, 1);
   });
 
   test('DM-E083: mouse selection then keyboard selection resets styling', async ({ page }) => {
@@ -1149,22 +1139,22 @@ test.describe('Dropdown Visual Deselection', () => {
     // Make multiple selections
     await zoomButton.click();
     let items = page.locator('[data-testid="zoom-dropdown"]:visible').locator('button');
-    await items.nth(1).click(); // 25%
+    await items.nth(zoomIndex('25%')).click();
     await waitForZoomLevel(page, 0.25, 0.05);
 
     await zoomButton.click();
     items = page.locator('[data-testid="zoom-dropdown"]:visible').locator('button');
-    await items.nth(3).click(); // 100%
+    await items.nth(zoomIndex('100%')).click();
     await waitForZoomLevel(page, 1.0, 0.1);
 
     await zoomButton.click();
     items = page.locator('[data-testid="zoom-dropdown"]:visible').locator('button');
-    await items.nth(2).click(); // 50%
+    await items.nth(zoomIndex('50%')).click();
     await waitForZoomLevel(page, 0.5, 0.1);
 
     await zoomButton.click();
     items = page.locator('[data-testid="zoom-dropdown"]:visible').locator('button');
-    await items.nth(4).click(); // 200%
+    await items.nth(zoomIndex('200%')).click();
     await waitForZoomLevel(page, 2.0, 0.1);
 
     // Final selection should be 200%
@@ -1173,7 +1163,7 @@ test.describe('Dropdown Visual Deselection', () => {
       return (window as any).__OPENRV_TEST__?.getViewerState?.() ?? null;
     });
     expect(state).not.toBeNull();
-    expect(state.zoom).toBeGreaterThan(1.5);
+    expect(state.pixelRatio).toBeCloseTo(2, 1);
   });
 
   test('DM-E085: rapid selections maintain correct visual state', async ({ page }) => {

@@ -14,7 +14,8 @@ jobs:
   smoke:
     if: github.event_name == 'pull_request'
     runs-on: macos-latest
-    timeout-minutes: 15
+    # 11 to 13 minutes on most runners, more on a slow one
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,6 +52,91 @@ jobs:
         if: always()
         with:
           name: smoke-test-results
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  # The full suite runs on master only. A pull request runs the spec files it
+  # changes, so a repaired or a new test is tried before the merge.
+  changed-specs:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      files: ${{ steps.list.outputs.files }}
+      shards: ${{ steps.list.outputs.shards }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: List changed spec files
+        id: list
+        run: |
+          # HEAD is the merge commit, its first parent is the base branch
+          FILES=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- 'e2e/*.spec.ts')
+          COUNT=$(printf '%s' "$FILES" | grep -c . || true)
+          SHARDS=$(( (COUNT + 9) / 10 ))
+          if [ "$SHARDS" -gt 5 ]; then SHARDS=5; fi
+          echo "files=$(echo $FILES)" >> "$GITHUB_OUTPUT"
+          echo "shards=$(seq -s, 1 "$SHARDS" | sed 's/.*/[&]/')" >> "$GITHUB_OUTPUT"
+          echo "$COUNT changed spec files, $SHARDS shards"
+          echo "$FILES"
+
+  changed:
+    needs: changed-specs
+    if: needs.changed-specs.outputs.files != ''
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changed-specs.outputs.shards) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: playwright-${{ runner.os }}-
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run changed spec files (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+        run: pnpm test:e2e:ci --shard="$SHARD" $FILES
+        env:
+          FILES: ${{ needs.changed-specs.outputs.files }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Show the page at each failure
+        if: failure()
+        run: find test-results -name error-context.md -not -path '*retry*' -exec sh -c 'echo "== $1"; cat "$1"' _ {} \;
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: changed-test-results-shard-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
@@ -94,9 +180,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run E2E tests (shard ${{ matrix.shard }}/5)
-        run: pnpm test:e2e:ci --shard=${{ matrix.shard }}/5 --reporter=json --reporter=html
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: results.json
+        run: pnpm test:e2e:ci --shard=${{ matrix.shard }}/5
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
@@ -119,20 +203,20 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: e2e-test-results-shard-*
-          merge-multiple: true
 
       - name: Check pass rate
         run: |
-          if [ -f results.json ]; then
-            TOTAL=$(jq '.stats.expected + .stats.unexpected + .stats.flaky' results.json)
-            PASSED=$(jq '.stats.expected' results.json)
-            if [ "$TOTAL" -gt 0 ]; then
-              RATE=$(( PASSED * 100 / TOTAL ))
-              echo "Pass rate: ${RATE}% (${PASSED}/${TOTAL})"
-              if [ "$RATE" -lt 80 ]; then
-                echo "::warning::E2E pass rate ${RATE}% is below 80% threshold"
-              fi
+          # One folder with a results.json per shard
+          if ! ls e2e-test-results-shard-*/results.json > /dev/null 2>&1; then
+            echo "::warning::No results.json found, the pass rate is unknown"
+            exit 0
+          fi
+          read -r PASSED FAILED FLAKY <<< "$(jq -rs '[.[].stats] | "\(map(.expected) | add) \(map(.unexpected) | add) \(map(.flaky) | add)"' e2e-test-results-shard-*/results.json)"
+          TOTAL=$(( PASSED + FAILED + FLAKY ))
+          if [ "$TOTAL" -gt 0 ]; then
+            RATE=$(( (PASSED + FLAKY) * 100 / TOTAL ))
+            echo "Pass rate: ${RATE}% (${PASSED} passed, ${FLAKY} flaky, ${FAILED} failed)"
+            if [ "$RATE" -lt 80 ]; then
+              echo "::warning::E2E pass rate ${RATE}% is below 80% threshold"
             fi
-          else
-            echo "No results.json found — skipping pass rate check"
           fi

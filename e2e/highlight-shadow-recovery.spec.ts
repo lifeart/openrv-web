@@ -5,6 +5,7 @@ import {
   getColorState,
   captureViewerScreenshot,
   imagesAreDifferent,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -251,12 +252,12 @@ test.describe('Highlight/Shadow Recovery', () => {
 
   test.describe('Scope Integration', () => {
     test('HL-007: scopes reflect highlight/shadow changes', async ({ page }) => {
-      // Open color panel
-      await page.keyboard.press('c');
+      // Enable histogram first: its key works on the QC tab, and changing tabs closes the color panel
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(200);
 
-      // Enable histogram
-      await page.keyboard.press('h');
+      // Open color panel
+      await page.keyboard.press('c');
       await page.waitForTimeout(200);
 
       const initialHistogram = await captureViewerScreenshot(page);

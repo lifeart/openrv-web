@@ -808,3 +808,56 @@ describe('ExportControl EDL/OTIO playlist export menu items (Issue #465)', () =>
     expect(getHeader('Playlist')).toBeDefined();
   });
 });
+
+describe('ExportControl annotations section', () => {
+  it('EXPORT-U100: import is always offered, export only with annotations', () => {
+    const control = new ExportControl();
+    document.body.appendChild(control.render());
+    control.render().querySelector('button')!.click();
+
+    const isShown = (label: string) => {
+      const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) =>
+        el.textContent?.includes(label),
+      );
+      return item !== undefined && item.style.display !== 'none';
+    };
+
+    expect(isShown('Import Annotations (JSON)')).toBe(true);
+    expect(isShown('Export Annotations (JSON)')).toBe(false);
+    expect(isShown('Export Annotations (PDF)')).toBe(false);
+
+    control.setAnnotationCount(2);
+    expect(isShown('Export Annotations (JSON)')).toBe(true);
+    expect(isShown('Export Annotations (PDF)')).toBe(true);
+
+    control.setAnnotationCount(0);
+    expect(isShown('Import Annotations (JSON)')).toBe(true);
+    expect(isShown('Export Annotations (JSON)')).toBe(false);
+
+    control.dispose();
+    document.body.innerHTML = '';
+  });
+
+  it('EXPORT-U101: an annotation drawn after the menu was opened can be exported', () => {
+    let annotations = 0;
+    const control = new ExportControl();
+    control.setAnnotationCountSource(() => annotations);
+    document.body.appendChild(control.render());
+    const button = control.render().querySelector('button')!;
+    const exportItem = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) =>
+        el.textContent?.includes('Export Annotations (JSON)'),
+      )!;
+
+    button.click();
+    expect(exportItem().style.display).toBe('none');
+    button.click();
+
+    annotations = 1;
+    button.click();
+    expect(exportItem().style.display).toBe('');
+
+    control.dispose();
+    document.body.innerHTML = '';
+  });
+});

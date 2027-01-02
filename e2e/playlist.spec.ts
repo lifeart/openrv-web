@@ -173,7 +173,7 @@ test.describe('Multi-Clip Playlist', () => {
       await dismissBlockingModal(page);
 
       // Clip should show in/out point info
-      const inOutInfo = page.locator('text=/In:|Out:/');
+      const inOutInfo = page.getByText(/^In: \d+ . Out: \d+$/);
       await expect(inOutInfo).toBeVisible();
     });
 

@@ -8,6 +8,7 @@ import {
   captureViewerScreenshot,
   imagesAreDifferent,
   sampleCanvasPixels,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -193,7 +194,7 @@ test.describe('Color Space Conversion E2E', () => {
 
   test('CS-E007: with OCIO enabled, waveform scope updates', async ({ page }) => {
     // Enable waveform scope
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(300);
 
     const scopeBefore = await captureCanvasState(page);

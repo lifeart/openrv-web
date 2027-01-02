@@ -6,6 +6,7 @@ import {
   waitForTestHelper,
   getViewerState,
   imagesAreDifferent,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -58,7 +59,7 @@ test.describe('Scope Data with WebGL Active', () => {
     await page.waitForTimeout(300);
 
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
 
     const state = await getViewerState(page);
@@ -68,9 +69,9 @@ test.describe('Scope Data with WebGL Active', () => {
 
   test('SWG-006: all three scopes reflect GPU effects simultaneously', async ({ page }) => {
     // Show all scopes
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(100);
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
     await page.keyboard.press('y');
     await page.waitForTimeout(300);
@@ -119,7 +120,7 @@ test.describe('Scope Data with HDR Content', () => {
   });
 
   test('SHD-001: histogram enters HDR mode for EXR', async ({ page }) => {
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
 
     const state = await getViewerState(page);
@@ -128,7 +129,7 @@ test.describe('Scope Data with HDR Content', () => {
   });
 
   test('SHD-002: histogram maxValue is greater than 1.0 in HDR mode', async ({ page }) => {
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
 
     const state = await getViewerState(page);
@@ -137,7 +138,7 @@ test.describe('Scope Data with HDR Content', () => {
   });
 
   test('SHD-003: histogram pixel count is valid for HDR content', async ({ page }) => {
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
 
     const state = await getViewerState(page);
@@ -146,7 +147,7 @@ test.describe('Scope Data with HDR Content', () => {
   });
 
   test('SHD-004: histogram updates with exposure on HDR content', async ({ page }) => {
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(300);
 
     const histogramCanvas = page.locator('.histogram-container canvas');
@@ -167,7 +168,7 @@ test.describe('Scope Data with HDR Content', () => {
   });
 
   test('SHD-005: waveform renders content for EXR HDR', async ({ page }) => {
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(500);
 
     const waveformCanvas = page.locator('.waveform-container canvas');
@@ -216,7 +217,7 @@ test.describe('Scope Data with HDR Content', () => {
 
   test('SHD-007: HDR mode deactivates on switch to SDR', async ({ page }) => {
     // First confirm HDR mode is active with EXR
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
 
     let state = await getViewerState(page);
@@ -246,7 +247,7 @@ test.describe('Scope Updates During Playback', () => {
   });
 
   test('SPB-001: histogram updates during playback', async ({ page }) => {
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(300);
 
     const histogramCanvas = page.locator('.histogram-container canvas');
@@ -265,7 +266,7 @@ test.describe('Scope Updates During Playback', () => {
   });
 
   test('SPB-002: waveform updates during playback', async ({ page }) => {
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(300);
 
     const waveformCanvas = page.locator('.waveform-container canvas');
@@ -283,9 +284,9 @@ test.describe('Scope Updates During Playback', () => {
 
   test('SPB-003: scopes remain visible through play/pause cycles', async ({ page }) => {
     // Show all scopes
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(100);
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
     await page.keyboard.press('y');
     await page.waitForTimeout(200);
@@ -309,7 +310,7 @@ test.describe('Scope Updates During Playback', () => {
   });
 
   test('SPB-004: scope data non-empty after pause mid-playback', async ({ page }) => {
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(200);
 
     // Play then pause
@@ -336,7 +337,7 @@ test.describe('Regression: SDR Scope Baseline', () => {
     await loadImageFile(page);
     await page.waitForTimeout(500);
 
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
 
     const state = await getViewerState(page);
@@ -360,7 +361,7 @@ test.describe('Edge Cases', () => {
 
   test('EDGE-001: scope handles no media gracefully', async ({ page }) => {
     // No media loaded
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(200);
 
     const state = await getViewerState(page);
@@ -374,7 +375,7 @@ test.describe('Edge Cases', () => {
     await loadExrFile(page);
     await page.waitForTimeout(500);
 
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
 
     let state = await getViewerState(page);
@@ -411,7 +412,7 @@ test.describe('Edge Cases', () => {
 
     // Rapidly toggle histogram 5 times
     for (let i = 0; i < 5; i++) {
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(50);
     }
 
@@ -430,9 +431,9 @@ test.describe('Edge Cases', () => {
     await page.waitForTimeout(500);
 
     // Show all three scopes
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(100);
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
     await page.keyboard.press('y');
     await page.waitForTimeout(500);
@@ -450,7 +451,7 @@ test.describe('Edge Cases', () => {
     await page.waitForTimeout(500);
 
     // Show histogram and cycle modes
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(300);
 
     const histogramCanvas = page.locator('.histogram-container canvas');

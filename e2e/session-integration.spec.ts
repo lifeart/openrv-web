@@ -1,5 +1,13 @@
+import path from 'path';
 import { test, expect } from '@playwright/test';
-import { loadVideoFile, getMatteState, getSessionMetadataState, getPaintState, waitForTestHelper } from './fixtures';
+import {
+  loadVideoFile,
+  getMatteState,
+  getSessionMetadataState,
+  getPaintState,
+  waitForTestHelper,
+  SAMPLE_VIDEO,
+} from './fixtures';
 
 /**
  * Session Integration Tests
@@ -307,8 +315,12 @@ test.describe('Session Metadata UI Integration', () => {
     await expect(sessionNameDisplay).toBeVisible();
   });
 
-  test('SI-E051: session name display shows Untitled by default', async ({ page }) => {
+  test('SI-E051: session name is Untitled until media gives it a name', async ({ page }) => {
     const nameText = page.locator('[data-testid="session-name-display"] .session-name-text');
+    await expect(nameText).toHaveText(path.basename(SAMPLE_VIDEO));
+
+    await page.reload();
+    await page.waitForSelector('#app');
     await expect(nameText).toHaveText('Untitled');
   });
 

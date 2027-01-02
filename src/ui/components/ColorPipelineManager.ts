@@ -61,6 +61,9 @@ export interface ColorPipelineSnapshot {
 }
 
 export class ColorPipelineManager {
+  /** Called when a LUT that was skipped because its shader was still compiling can be applied. */
+  onLUTReady: (() => void) | null = null;
+
   // --- Color adjustments (exposure, gamma, saturation, etc.) ---
   private _colorAdjustments: ColorAdjustments = { ...DEFAULT_COLOR_ADJUSTMENTS };
 
@@ -109,6 +112,7 @@ export class ColorPipelineManager {
   initLUTProcessor(): WebGLLUTProcessor | null {
     try {
       this._lutProcessor = new WebGLLUTProcessor();
+      this._lutProcessor.onReady = () => this.onLUTReady?.();
     } catch (e) {
       logger.warn('WebGL LUT processor not available — no CPU fallback exists, LUT processing will be unavailable:', e);
       this._lutProcessor = null;
@@ -130,6 +134,7 @@ export class ColorPipelineManager {
       if (chainGl) {
         const parallelCompileExt = chainGl.getExtension('KHR_parallel_shader_compile');
         this._gpuLUTChain = new GPULUTChain(chainGl, parallelCompileExt);
+        this._gpuLUTChain.onReady = () => this.onLUTReady?.();
       }
     } catch (e) {
       logger.warn('GPU LUT chain not available:', e);
@@ -153,6 +158,7 @@ export class ColorPipelineManager {
   initOCIOProcessor(): WebGLLUTProcessor | null {
     try {
       this._ocioLUTProcessor = new WebGLLUTProcessor();
+      this._ocioLUTProcessor.onReady = () => this.onLUTReady?.();
     } catch (e) {
       logger.warn('WebGL OCIO LUT processor not available, OCIO will use CPU fallback:', e);
       this._ocioLUTProcessor = null;

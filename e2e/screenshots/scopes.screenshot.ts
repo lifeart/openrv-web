@@ -8,6 +8,7 @@
 
 import { test, expect } from '@playwright/test';
 import { initWithVideo, takeDocScreenshot, waitForCanvasStable } from './screenshot-helpers';
+import { toggleScopeByKey } from '../fixtures';
 
 test.describe('Scope/Analysis Screenshots', () => {
   // ── 11: Histogram RGB ────────────────────────────────────────────────
@@ -16,7 +17,7 @@ test.describe('Scope/Analysis Screenshots', () => {
     await initWithVideo(page);
 
     // 'h' toggles the histogram (panel.histogram -> KeyH)
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
     await waitForCanvasStable(page, 2000);
 
@@ -29,7 +30,7 @@ test.describe('Scope/Analysis Screenshots', () => {
     await initWithVideo(page);
 
     // Open histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(500);
 
     // Switch to luminance mode by clicking the mode toggle button
@@ -50,7 +51,7 @@ test.describe('Scope/Analysis Screenshots', () => {
     await initWithVideo(page);
 
     // 'w' toggles the waveform (panel.waveform -> KeyW)
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(500);
     await waitForCanvasStable(page, 2000);
 
@@ -76,7 +77,7 @@ test.describe('Scope/Analysis Screenshots', () => {
     await initWithVideo(page);
 
     // Open waveform first
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(500);
 
     // Cycle the waveform mode to "parade" by clicking mode button

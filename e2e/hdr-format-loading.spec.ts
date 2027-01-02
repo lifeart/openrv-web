@@ -6,6 +6,8 @@ import {
   captureViewerScreenshot,
   imagesAreDifferent,
   getColorState,
+  toggleScopeByKey,
+  captureChangedViewer,
 } from './fixtures';
 import path from 'path';
 import fs from 'fs';
@@ -356,7 +358,7 @@ test.describe('Cineon Format Support', () => {
     await loadFile(page, SAMPLE_CINEON);
 
     // Toggle histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
 
     // Wait for histogram to be visible
     await page.waitForFunction(
@@ -379,7 +381,7 @@ test.describe('Cineon Format Support', () => {
     await loadFile(page, SAMPLE_CINEON);
 
     // Toggle waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
 
     await page.waitForFunction(
       () => {
@@ -717,9 +719,7 @@ test.describe('HDR Format Integration', () => {
       { timeout: 10000 },
     );
 
-    const after = await captureViewerScreenshot(page);
-
-    expect(imagesAreDifferent(before, after)).toBe(true);
+    await captureChangedViewer(page, before);
   });
 
   test('HDR-F-034: HDR formats should work with flip operations', async ({ page }) => {
@@ -742,9 +742,7 @@ test.describe('HDR Format Integration', () => {
       { timeout: 10000 },
     );
 
-    const after = await captureViewerScreenshot(page);
-
-    expect(imagesAreDifferent(before, after)).toBe(true);
+    await captureChangedViewer(page, before);
   });
 
   test('HDR-F-035: app remains functional when no file is loaded', async ({ page }) => {
@@ -780,7 +778,7 @@ test.describe('HDR Format Integration', () => {
     await expect(viewer).toBeVisible();
 
     // Can still toggle features
-    await page.keyboard.press('h'); // histogram
+    await toggleScopeByKey(page, 'histogram'); // histogram
 
     await page.waitForFunction(
       () => {

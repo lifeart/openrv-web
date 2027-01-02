@@ -319,6 +319,12 @@ describe('TransformManager', () => {
       expect(tm.fitMode).toBeNull();
     });
 
+    it('smoothSetZoom clears fitMode, so that the zoomed image can be panned', () => {
+      tm.fitToWindow();
+      tm.smoothSetZoom(2);
+      expect(tm.fitMode).toBeNull();
+    });
+
     it('fitMode setter works directly', () => {
       tm.fitMode = 'height';
       expect(tm.fitMode).toBe('height');

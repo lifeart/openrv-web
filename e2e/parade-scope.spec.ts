@@ -5,6 +5,7 @@ import {
   getViewerState,
   captureViewerScreenshot,
   imagesAreDifferent,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -43,7 +44,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
   test.describe('Basic Parade Display', () => {
     test('PARADE-001: RGB channels display separately', async ({ page }) => {
       // Open waveform
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       // Verify waveform is visible
@@ -76,7 +77,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-002: horizontal position corresponds to image', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -94,18 +95,21 @@ test.describe('Parade Scope (RGB Parade)', () => {
       const temperatureSlider = await getSliderByLabel(page, 'Temperature');
       await temperatureSlider.fill('50');
       await temperatureSlider.dispatchEvent('input');
-      await page.waitForTimeout(300);
-
-      // Parade should update to reflect the color change
-      const afterTemperatureParade = await page.locator('[data-testid="waveform-container"] canvas').screenshot();
 
       // The parade should look different after temperature change
-      expect(imagesAreDifferent(initialParade, afterTemperatureParade)).toBe(true);
+      await expect
+        .poll(async () =>
+          imagesAreDifferent(
+            initialParade,
+            await page.locator('[data-testid="waveform-container"] canvas').screenshot(),
+          ),
+        )
+        .toBe(true);
     });
 
     test('PARADE-003: channel colors are correct', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -124,7 +128,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-004: scale shows the 0-100 IRE range', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -147,7 +151,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
   test.describe('Real-time Updates', () => {
     test('PARADE-005: updates in real-time during playback', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -178,7 +182,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-005b: parade updates with color adjustments', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -218,7 +222,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
   test.describe('Mode Switching', () => {
     test('PARADE-010: can switch between luma, rgb, and parade modes', async ({ page }) => {
       // Open waveform
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -244,7 +248,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-011: each mode displays differently', async ({ page }) => {
       // Open waveform
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -280,7 +284,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
   test.describe('Edge Cases', () => {
     test('PARADE-020: parade displays correctly with saturated content', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -298,16 +302,21 @@ test.describe('Parade Scope (RGB Parade)', () => {
       const saturationSlider = await getSliderByLabel(page, 'Saturation');
       await saturationSlider.fill('2');
       await saturationSlider.dispatchEvent('input');
-      await page.waitForTimeout(300);
 
       // With high saturation, R/G/B channels should diverge more
-      const saturatedParade = await page.locator('[data-testid="waveform-container"] canvas').screenshot();
-      expect(imagesAreDifferent(initialParade, saturatedParade)).toBe(true);
+      await expect
+        .poll(async () =>
+          imagesAreDifferent(
+            initialParade,
+            await page.locator('[data-testid="waveform-container"] canvas').screenshot(),
+          ),
+        )
+        .toBe(true);
     });
 
     test('PARADE-021: parade displays correctly with desaturated content', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');

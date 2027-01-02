@@ -1,3 +1,4 @@
+import path from 'path';
 import { test, expect } from '@playwright/test';
 import {
   loadTwoVideoFiles,
@@ -7,6 +8,7 @@ import {
   getViewerState,
   getSessionState,
   captureViewerScreenshot,
+  captureChangedViewer,
   captureBSideScreenshot,
   captureASideScreenshot,
   captureBothSidesScreenshot,
@@ -18,6 +20,8 @@ import {
   waitForMediaLoaded,
   waitForWipeMode,
   waitForTabActive,
+  SAMPLE_VIDEO,
+  SAMPLE_VIDEO2,
 } from './fixtures';
 
 /**
@@ -38,6 +42,7 @@ import {
 
 test.describe('Split Screen A/B Comparison', () => {
   test.beforeEach(async ({ page }) => {
+    test.slow(); // Two videos are loaded and decoded side by side, which takes long under parallel load
     await page.goto('/');
     await page.waitForSelector('#app');
     await waitForTestHelper(page);
@@ -608,13 +613,9 @@ test.describe('Split Screen A/B Comparison', () => {
       await page.keyboard.press('End');
       const state = await getSessionState(page);
       await waitForFrame(page, state.frameCount);
-      // Allow canvas to fully render the last frame (generous for parallel load)
-      await page.waitForTimeout(800);
-
-      const screenshotEnd = await captureViewerScreenshot(page);
 
       // Both A and B should show last frame (screenshot should be different from start)
-      expect(imagesAreDifferent(screenshotStart, screenshotEnd)).toBe(true);
+      await captureChangedViewer(page, screenshotStart);
     });
 
     test('SPLIT-E026: vertical split screen updates both sources during frame navigation', async ({ page }) => {
@@ -821,7 +822,6 @@ test.describe('Split Screen A/B Comparison', () => {
     });
 
     test('SPLIT-E031: playback state correctly updates frames in split screen mode', async ({ page }) => {
-      test.slow();
       // Enable split screen
       await page.keyboard.press('Shift+Alt+s');
       await waitForWipeMode(page, 'splitscreen-h');
@@ -911,9 +911,9 @@ test.describe('Split Screen A/B Comparison', () => {
       const abIndicator = page.locator('[data-testid="ab-indicator"]');
       await expect(abIndicator).toBeHidden();
 
-      // Verify split screen labels have correct text
-      await expect(splitLabelA).toHaveText('A');
-      await expect(splitLabelB).toHaveText('B');
+      // The labels name the two sources
+      await expect(splitLabelA).toHaveText(path.basename(SAMPLE_VIDEO));
+      await expect(splitLabelB).toHaveText(path.basename(SAMPLE_VIDEO2));
     });
 
     test('SPLIT-E035: A/B indicator remains hidden through playback in split screen mode', async ({ page }) => {

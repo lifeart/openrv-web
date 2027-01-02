@@ -5678,6 +5678,26 @@ A subsequent review preferred structural enforcement over a runtime warning, on 
 
 ---
 
+## Issue #611: Arrow keys moved the focus after a mouse click instead of stepping frames
+
+**Root cause** (`KeyboardManager.ts`, `isKeyboardFocused`): a toolbar button or a tab that was clicked with the mouse should leave `Space` and the arrow keys to playback. The code told a click from keyboard focus by `:focus-visible`. Chrome turns `:focus-visible` on for the focused element as soon as any key goes down, before the page sees the event, so after a click the arrow keys walked along the toolbar and `Space` pressed the button again. The unit tests replaced `:focus-visible` with a fixed answer and did not notice.
+
+**Fix**: `pointerFocus.ts` remembers which element got its focus from a click. Such an element does not count as keyboard-focused until the focus moves.
+
+Also fixed, found by the same end-to-end tests:
+- The Overlays menu showed the info strip and the FPS indicator as off at start although they are on, and its buttons did not tell assistive technology their state (`aria-pressed`).
+- Annotations could not be exported from the Export menu: "Export Annotations (JSON)" and "(PDF)" appear only when there is something to export, and nothing told the menu that there was. "Import Annotations (JSON)" was hidden together with them.
+- After choosing 50%, 100%, 200% or 400% in the zoom menu, or with a zoom key, the image could not be dragged: the viewer was still in "Fit" mode, which holds the image in the center. Zooming with the wheel was not affected.
+- Flipping a still HDR image (EXR, DPX, Radiance HDR...), or rotating a square one, changed nothing on screen until something else caused a redraw: the viewer compares the image, its size and the shader settings to decide whether to draw again, and the flip was in none of them.
+- A project file with an incomplete `cdl` block (older or written by hand) failed to open with "Cannot read properties of undefined". Missing values now get their defaults.
+- In the Custom Key Bindings dialog the focus was lost after setting or resetting a key, so `Escape` no longer closed the dialog.
+- A LUT loaded in the LUT Pipeline panel as File, Look or Display LUT turned the picture black. The LUT was stored as a 32-bit float texture with linear filtering, which WebGL allows only after an extension is turned on, and nothing turned it on in the context of the pipeline. Devices without the extension now use half floats.
+- A LUT or an OCIO transform set while its shader was still compiling was not shown until something else caused a redraw.
+
+**Tests added**: `PTRF-001` to `PTRF-010`, `FM-PTR-003`, `EXPORT-U100`, `EXPORT-U101`, `SER-016`, `SHORTCUT-U120`, `REN-ENC-010`, `RWP-SURF-004`, `VGLR-035`, `LUT-060` to `LUT-062`, `GCHAIN-U024`, `GCHAIN-U025`, `WLUT-020`, `GCHAIN-GPU-001` to `GCHAIN-GPU-003` (on a real GPU), one test each in `buildViewTab.test.ts` and `TransformManager.test.ts`, and about 160 end-to-end tests that had failed for long are repaired. A pull request now runs the end-to-end spec files it changes.
+
+---
+
 ## Issue #612: 3D LUTs in .csp, .itx, .look and Houdini files mixed up red and blue
 
 **Root cause** (`LUTFormats.ts`, `LUTLoader.ts`): two parts of the code disagreed on the order of the values in a 3D LUT. The GPU takes red as the fastest axis, as `.cube` files store it. The parsers and the CPU lookup took blue as the fastest axis and named `.cube` as the reason.

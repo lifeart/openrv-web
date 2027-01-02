@@ -936,6 +936,7 @@ export class Viewer implements ViewerAccessor {
     this.colorPipeline.initGPULUTChain();
     this.colorPipeline.initLUTPipelineDefaults();
     this.colorPipeline.initOCIOProcessor();
+    this.colorPipeline.onLUTReady = () => this.scheduleRender();
     this.syncLUTPipeline();
 
     // Initialize WebGL sharpen processor
@@ -1471,8 +1472,7 @@ export class Viewer implements ViewerAccessor {
    */
   smoothSetPixelRatio(ratio: number): void {
     const fitScale = this.getFitScale();
-    const targetZoom = ratioToZoom(ratio, fitScale);
-    this.transformManager.smoothZoomTo(targetZoom, 200, 0, 0);
+    this.transformManager.smoothSetZoom(ratioToZoom(ratio, fitScale));
   }
 
   /**

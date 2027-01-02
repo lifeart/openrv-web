@@ -299,6 +299,7 @@ export class ShortcutEditor {
           resetBtn.addEventListener('click', () => {
             this.manager.removeCustomBinding(entry.action);
             this.render();
+            this.focusCombo(entry.action);
           });
           row.appendChild(resetBtn);
         }
@@ -347,9 +348,7 @@ export class ShortcutEditor {
     this.listeningAction = action;
 
     // Update UI to show listening state
-    const rows = this.listContainer.querySelectorAll('.shortcut-row');
-    const row = [...rows].find((r) => (r as HTMLElement).dataset.action === action);
-    const comboBtn = row?.querySelector('.shortcut-combo');
+    const comboBtn = this.findCombo(action);
     if (comboBtn) {
       comboBtn.textContent = 'Press key...';
       comboBtn.classList.add('shortcut-listening');
@@ -397,13 +396,25 @@ export class ShortcutEditor {
     document.addEventListener('keydown', this.keyHandler, true);
   }
 
+  /** Rendering replaces the button that had the focus; without it Escape no longer reaches the dialog. */
+  private focusCombo(action: string): void {
+    this.findCombo(action)?.focus();
+  }
+
+  private findCombo(action: string): HTMLElement | null {
+    const rows = this.listContainer.querySelectorAll<HTMLElement>('.shortcut-row');
+    return [...rows].find((row) => row.dataset.action === action)?.querySelector('.shortcut-combo') ?? null;
+  }
+
   private stopListening(): void {
+    const action = this.listeningAction;
     this.listeningAction = null;
     if (this.keyHandler) {
       document.removeEventListener('keydown', this.keyHandler, true);
       this.keyHandler = null;
     }
     this.render();
+    if (action !== null) this.focusCombo(action);
   }
 
   private exportToFile(): void {

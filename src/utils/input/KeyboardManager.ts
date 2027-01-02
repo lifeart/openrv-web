@@ -16,6 +16,7 @@ export interface KeyCombination {
 import type { ContextualKeyboardManager } from './ContextualKeyboardManager';
 import type { BindingContext } from './ActiveContextManager';
 import { probe } from '../probe';
+import { isPointerFocused, trackPointerFocus } from './pointerFocus';
 import { shortcutCode } from './shortcutCode';
 
 export interface KeyBinding {
@@ -95,12 +96,12 @@ function isElement(target: EventTarget | null): target is Element {
 
 /**
  * True when `el` is focused via keyboard navigation (Tab / arrows) rather than
- * by a mouse click. Browsers only match `:focus-visible` on buttons after
- * keyboard interaction, so a button that merely received focus from a click
- * does not count.
+ * by a mouse click. `:focus-visible` alone is not enough: Chrome matches it on
+ * a clicked button as soon as the next key goes down.
  */
 export function isKeyboardFocused(el: Element): boolean {
   if (typeof document !== 'undefined' && document.activeElement !== el) return false;
+  if (isPointerFocused(el)) return false;
   // Older engines may not support :focus-visible; assume keyboard focus so
   // native keyboard behavior is preserved.
   return probe('focus-visible', () => el.matches(':focus-visible')) ?? true;
@@ -114,6 +115,7 @@ export class KeyboardManager {
   private bindings: Map<string, KeyBinding> = new Map();
   private eventHandler: (e: KeyboardEvent) => void;
   private enabled = true;
+  private stopPointerFocusTracking: (() => void) | null = null;
   private contextualResolver?: ContextualKeyboardManager;
 
   /**
@@ -261,6 +263,7 @@ export class KeyboardManager {
    */
   attach(element: EventTarget = document): void {
     element.addEventListener('keydown', this.eventHandler as EventListener);
+    this.stopPointerFocusTracking ??= trackPointerFocus();
   }
 
   /**
@@ -268,6 +271,8 @@ export class KeyboardManager {
    */
   detach(element: EventTarget = document): void {
     element.removeEventListener('keydown', this.eventHandler as EventListener);
+    this.stopPointerFocusTracking?.();
+    this.stopPointerFocusTracking = null;
   }
 
   /**

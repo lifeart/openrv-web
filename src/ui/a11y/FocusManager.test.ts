@@ -1,3 +1,4 @@
+import { trackPointerFocus } from '../../utils/input/pointerFocus';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { FocusManager, type FocusZone } from './FocusManager';
 
@@ -502,6 +503,22 @@ describe('FocusManager pointer-focused buttons (U7)', () => {
     const event = pressKey('ArrowRight');
     expect(document.activeElement).toBe(buttons[0]);
     expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('FM-PTR-003: a clicked button leaves arrows alone even when it matches :focus-visible', () => {
+    const stop = trackPointerFocus();
+    const buttons = createButtons(3);
+    // Chrome matches :focus-visible on the focused element once a key goes down
+    vi.spyOn(buttons[0]!, 'matches').mockReturnValue(true);
+    fm.addZone(createZone('toolbar', buttons));
+    fm.initRovingTabindex('toolbar');
+    buttons[0]!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    buttons[0]!.focus();
+
+    const event = pressKey('ArrowRight');
+    expect(document.activeElement).toBe(buttons[0]);
+    expect(event.defaultPrevented).toBe(false);
+    stop();
   });
 
   it('FM-PTR-002: keyboard-focused toolbar buttons keep roving navigation and consume the key', () => {

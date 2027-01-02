@@ -662,6 +662,7 @@ export function buildViewTab(deps: BuildViewTabDeps): BuildViewTabResult {
   };
   const setOverlayActive = (button: HTMLButtonElement, active: boolean) => {
     setButtonActive(button, active, 'icon');
+    button.setAttribute('aria-pressed', String(active));
     updateOverlaysTrigger();
   };
 
@@ -842,7 +843,14 @@ export function buildViewTab(deps: BuildViewTabDeps): BuildViewTabResult {
     }),
   );
 
-  updateOverlaysTrigger();
+  // Show what is on from the start: the info strip and the FPS indicator are.
+  setOverlayActive(spotlightButton, viewer.getSpotlightOverlay().getState().enabled);
+  setOverlayActive(matteOverlayButton, matteOverlay.getSettings().show);
+  setOverlayActive(bugOverlayButton, bugOverlay.getState().enabled);
+  setOverlayActive(exrWindowButton, exrWindowOverlay.getState().enabled);
+  setOverlayActive(infoStripButton, infoStripOverlay.getState().enabled);
+  setOverlayActive(timecodeOverlayButton, timecodeOverlay.getState().enabled);
+  setOverlayActive(fpsIndicatorButton, fpsIndicator.getState().enabled);
 
   // Overflow priority for the toolbar "More" menu (least important first).
   // The zoom control never overflows; stereo per-eye controls stay inline.

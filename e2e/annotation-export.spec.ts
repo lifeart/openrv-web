@@ -20,16 +20,26 @@ test.describe('Annotation Export', () => {
       await exportButton.click();
       await page.waitForTimeout(300);
 
-      // Should show JSON export option (exact text from ExportControl.ts)
-      const jsonOption = page.locator('text="Export Annotations (JSON)"').first();
-      const jsonVisible = await jsonOption.isVisible().catch(() => false);
+      // Nothing to export yet
+      const jsonOption = page.getByRole('menuitem', { name: 'Export Annotations (JSON)' });
+      const pdfOption = page.getByRole('menuitem', { name: 'Export Annotations (PDF)' });
+      await expect(page.getByRole('menuitem', { name: 'Save as PNG' })).toBeVisible();
+      await expect(jsonOption).toBeHidden();
+      await expect(pdfOption).toBeHidden();
+      await page.keyboard.press('Escape');
 
-      // Should show PDF export option
-      const pdfOption = page.locator('text="Export Annotations (PDF)"').first();
-      const pdfVisible = await pdfOption.isVisible().catch(() => false);
+      await clickTab(page, 'annotate');
+      await page.keyboard.press('p');
+      await expect.poll(async () => (await getPaintState(page)).currentTool).toBe('pen');
+      await drawStroke(page, [
+        { x: 100, y: 100 },
+        { x: 200, y: 150 },
+      ]);
+      await expect.poll(async () => (await getPaintState(page)).annotatedFrames.length).toBeGreaterThan(0);
+      await exportButton.click();
 
-      // At least one annotation export option should be present
-      expect(jsonVisible || pdfVisible).toBeTruthy();
+      await expect(jsonOption).toBeVisible();
+      await expect(pdfOption).toBeVisible();
     });
   });
 
@@ -65,19 +75,11 @@ test.describe('Annotation Export', () => {
       await page.waitForTimeout(300);
 
       // Set up download handler
-      const downloadPromise = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByRole('menuitem', { name: 'Export Annotations (JSON)' }).click();
 
-      // Click JSON export option (exact text from ExportControl.ts)
-      const jsonOption = page.locator('text="Export Annotations (JSON)"').first();
-      if (await jsonOption.isVisible()) {
-        await jsonOption.click();
-
-        const download = await downloadPromise;
-        if (download) {
-          const filename = download.suggestedFilename();
-          expect(filename).toContain('.json');
-        }
-      }
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toContain('.json');
     });
 
     test('ANN-EXP-E003: exported JSON should contain valid structure', async ({ page }) => {
@@ -140,13 +142,7 @@ test.describe('Annotation Export', () => {
 
       // PDF export triggers browser print dialog
       // We can verify the option is present
-      const pdfOption = page
-        .locator('text=Export Annotations (PDF), text=Annotations (PDF), text=Annotations PDF')
-        .first();
-      const pdfVisible = await pdfOption.isVisible().catch(() => false);
-
-      // PDF option should be available when there are annotations
-      // (Note: Actual PDF export opens print dialog which is hard to test)
+      await expect(page.getByRole('menuitem', { name: 'Export Annotations (PDF)' })).toBeVisible();
     });
   });
 

@@ -194,11 +194,9 @@ test.describe('Playback Edge Cases', () => {
       expect(state.loopMode).toBe('once');
       const inPoint = state.inPoint;
 
-      // Go to in-point + 2
-      await page.keyboard.press('Home');
-      await page.keyboard.press('ArrowRight');
-      await page.keyboard.press('ArrowRight');
-      await waitForFrame(page, inPoint + 2);
+      // Start from the out-point: a run of two frames ends before the test sees it playing
+      await page.keyboard.press('End');
+      await waitForFrame(page, state.outPoint);
 
       // Set reverse direction
       await page.keyboard.press('ArrowUp');
@@ -208,8 +206,9 @@ test.describe('Playback Edge Cases', () => {
       await page.keyboard.press('Space');
       await waitForPlaybackState(page, true);
 
-      // Wait for it to hit in-point and stop (once mode auto-stops)
-      await waitForPlaybackState(page, false);
+      // Wait for it to hit in-point and stop (once mode auto-stops). The whole
+      // clip has to be decoded and drawn, which takes a while without a GPU.
+      await waitForPlaybackState(page, false, 30000);
 
       state = await getSessionState(page);
       // Should have stopped at or near in-point
@@ -651,11 +650,7 @@ test.describe('Playback Edge Cases', () => {
   test.describe('Reverse Speed Limiting', () => {
     test('EDGE-070: reverse playback at 8x is limited to effective 4x', async ({ page }) => {
       // Set speed to 8x
-      for (let i = 0; i < 10; i++) {
-        await page.keyboard.press('l');
-        await page.waitForTimeout(50);
-      }
-      await waitForPlaybackSpeed(page, 8);
+      await setPlaybackSpeed(page, 8);
 
       let state = await getSessionState(page);
       expect(state.playbackSpeed).toBe(8);
@@ -698,11 +693,7 @@ test.describe('Playback Edge Cases', () => {
 
     test('EDGE-071: forward playback at 8x is not limited', async ({ page }) => {
       // Set speed to 8x
-      for (let i = 0; i < 10; i++) {
-        await page.keyboard.press('l');
-        await page.waitForTimeout(50);
-      }
-      await waitForPlaybackSpeed(page, 8);
+      await setPlaybackSpeed(page, 8);
 
       let state = await getSessionState(page);
       expect(state.playbackSpeed).toBe(8);
@@ -757,18 +748,18 @@ test.describe('Playback Edge Cases', () => {
       await expect(speedButton).toHaveText('1x');
 
       // Change to 2x
-      await page.keyboard.press('l');
+      await speedButton.click();
       await expect(speedButton).toHaveText('2x');
 
       // Change to 4x
-      await page.keyboard.press('l');
+      await speedButton.click();
       await expect(speedButton).toHaveText('4x');
 
-      // Decrease back down through presets with J
-      await page.keyboard.press('j');
+      // Shift+click goes back down through the presets
+      await speedButton.click({ modifiers: ['Shift'] });
       await expect(speedButton).toHaveText('2x');
 
-      await page.keyboard.press('j');
+      await speedButton.click({ modifiers: ['Shift'] });
       await expect(speedButton).toHaveText('1x');
     });
   });
@@ -875,8 +866,7 @@ test.describe('Playback Edge Cases', () => {
       const speedButton = page.locator('[data-testid="playback-speed-button"]');
 
       // Set speed to 2x
-      await page.keyboard.press('l');
-      await waitForPlaybackSpeed(page, 2);
+      await setPlaybackSpeed(page, 2);
 
       // Open menu
       await speedButton.click({ button: 'right' });

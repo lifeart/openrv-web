@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loadVideoFile, waitForTestHelper } from './fixtures';
+import { loadVideoFile, waitForTestHelper, toggleScopeByKey } from './fixtures';
 
 /**
  * Draggable Scopes Feature Tests
@@ -8,6 +8,9 @@ import { loadVideoFile, waitForTestHelper } from './fixtures';
  * Histogram, Waveform, and Vectorscope overlays.
  */
 
+/** A point on the title at the left of a scope header. The buttons at the right do not start a drag. */
+const TITLE = { x: 12, y: 8 };
+
 test.describe('Histogram Dragging', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
@@ -15,7 +18,7 @@ test.describe('Histogram Dragging', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(100);
   });
 
@@ -40,7 +43,7 @@ test.describe('Histogram Dragging', () => {
     expect(initialBox).not.toBeNull();
 
     // Drag the header
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 100, initialBox!.y + 50);
     await page.mouse.up();
@@ -64,7 +67,7 @@ test.describe('Histogram Dragging', () => {
     expect(initialBox).not.toBeNull();
 
     // Drag to new position
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 80, initialBox!.y + 60);
     await page.mouse.up();
@@ -92,7 +95,7 @@ test.describe('Histogram Dragging', () => {
 
     // Drag first
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y + 30);
     await page.mouse.up();
@@ -113,7 +116,7 @@ test.describe('Histogram Dragging', () => {
 
     // Drag first
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y + 30);
     await page.mouse.up();
@@ -138,7 +141,7 @@ test.describe('Waveform Dragging', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
   });
 
@@ -163,7 +166,7 @@ test.describe('Waveform Dragging', () => {
     expect(initialBox).not.toBeNull();
 
     // Drag the header
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 100, initialBox!.y + 50);
     await page.mouse.up();
@@ -187,7 +190,7 @@ test.describe('Waveform Dragging', () => {
     expect(initialBox).not.toBeNull();
 
     // Drag to new position
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 80, initialBox!.y + 60);
     await page.mouse.up();
@@ -215,7 +218,7 @@ test.describe('Waveform Dragging', () => {
 
     // Drag first
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y + 30);
     await page.mouse.up();
@@ -236,7 +239,7 @@ test.describe('Waveform Dragging', () => {
 
     // Drag first
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y + 30);
     await page.mouse.up();
@@ -286,7 +289,7 @@ test.describe('Vectorscope Dragging', () => {
     expect(initialBox).not.toBeNull();
 
     // Drag the header
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 100, initialBox!.y - 50);
     await page.mouse.up();
@@ -311,7 +314,7 @@ test.describe('Vectorscope Dragging', () => {
     expect(initialBox).not.toBeNull();
 
     // Drag to new position (move up since vectorscope starts at bottom)
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 80, initialBox!.y - 60);
     await page.mouse.up();
@@ -339,7 +342,7 @@ test.describe('Vectorscope Dragging', () => {
 
     // Drag first
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y - 30);
     await page.mouse.up();
@@ -360,7 +363,7 @@ test.describe('Vectorscope Dragging', () => {
 
     // Drag first
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y - 30);
     await page.mouse.up();
@@ -452,7 +455,7 @@ test.describe('Curves Panel Dragging', () => {
     expect(initialBox).not.toBeNull();
 
     // Drag the header
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 100, initialBox!.y + 50);
     await page.mouse.up();
@@ -476,7 +479,7 @@ test.describe('Curves Panel Dragging', () => {
     expect(initialBox).not.toBeNull();
 
     // Drag to new position
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 80, initialBox!.y + 60);
     await page.mouse.up();
@@ -504,7 +507,7 @@ test.describe('Curves Panel Dragging', () => {
 
     // Drag first
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y + 30);
     await page.mouse.up();
@@ -530,7 +533,7 @@ test.describe('Curves Panel Dragging', () => {
 
     // Drag the panel
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y + 30);
     await page.mouse.up();
@@ -552,7 +555,7 @@ test.describe('Curves Panel Dragging', () => {
 
     // Drag first
     const initialBox = await container.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 50, initialBox!.y + 30);
     await page.mouse.up();
@@ -578,9 +581,9 @@ test.describe('Multiple Scopes Dragging', () => {
 
   test('DRAG-M001: multiple scopes can be shown and dragged independently', async ({ page }) => {
     // Show all three scopes
-    await page.keyboard.press('h'); // Histogram
+    await toggleScopeByKey(page, 'histogram'); // Histogram
     await page.waitForTimeout(100);
-    await page.keyboard.press('w'); // Waveform
+    await toggleScopeByKey(page, 'waveform'); // Waveform
     await page.waitForTimeout(100);
     await page.keyboard.press('y'); // Vectorscope
     await page.waitForTimeout(100);
@@ -600,7 +603,7 @@ test.describe('Multiple Scopes Dragging', () => {
 
     // Drag histogram
     const histogramHeader = page.locator('[data-testid="histogram-header"]');
-    await histogramHeader.hover();
+    await histogramHeader.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(histogramBox!.x - 100, histogramBox!.y + 50);
     await page.mouse.up();
@@ -608,7 +611,7 @@ test.describe('Multiple Scopes Dragging', () => {
 
     // Drag waveform
     const waveformHeader = page.locator('[data-testid="waveform-header"]');
-    await waveformHeader.hover();
+    await waveformHeader.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(waveformBox!.x + 100, waveformBox!.y + 100);
     await page.mouse.up();
@@ -628,7 +631,7 @@ test.describe('Multiple Scopes Dragging', () => {
 
   test('DRAG-M002: scope positions persist when switching tabs', async ({ page }) => {
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(100);
 
     const histogram = page.locator('.histogram-container');
@@ -636,7 +639,7 @@ test.describe('Multiple Scopes Dragging', () => {
 
     // Drag to new position
     const initialBox = await histogram.boundingBox();
-    await header.hover();
+    await header.hover({ position: TITLE });
     await page.mouse.down();
     await page.mouse.move(initialBox!.x + 100, initialBox!.y + 50);
     await page.mouse.up();

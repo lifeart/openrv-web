@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { waitForTestHelper, openKeyboardShortcutsDialog } from './fixtures';
+import { waitForTestHelper, openCustomKeyBindingsDialog } from './fixtures';
 
 /**
  * Accessibility & Keyboard Navigation E2E Tests
@@ -499,8 +499,7 @@ test.describe('Modal Focus Trapping', () => {
   });
 
   test('A11Y-060: Modal has role="dialog" and aria-modal="true"', async ({ page }) => {
-    // Open keyboard shortcuts modal via help button
-    await openKeyboardShortcutsDialog(page);
+    await openCustomKeyBindingsDialog(page);
 
     const modal = page.locator('.modal[role="dialog"]');
     await expect(modal).toBeVisible();
@@ -508,7 +507,7 @@ test.describe('Modal Focus Trapping', () => {
   });
 
   test('A11Y-061: Modal has aria-labelledby pointing to title', async ({ page }) => {
-    await openKeyboardShortcutsDialog(page);
+    await openCustomKeyBindingsDialog(page);
 
     const modal = page.locator('.modal[role="dialog"]');
     const labelledBy = await modal.getAttribute('aria-labelledby');
@@ -521,7 +520,7 @@ test.describe('Modal Focus Trapping', () => {
   });
 
   test('A11Y-062: Escape closes modal', async ({ page }) => {
-    await openKeyboardShortcutsDialog(page);
+    await openCustomKeyBindingsDialog(page);
 
     const modal = page.locator('.modal[role="dialog"]');
     await expect(modal).toBeVisible();
@@ -535,7 +534,7 @@ test.describe('Modal Focus Trapping', () => {
   });
 
   test('A11Y-063: Focus returns to trigger button after modal close', async ({ page }) => {
-    await openKeyboardShortcutsDialog(page);
+    await openCustomKeyBindingsDialog(page);
 
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
@@ -548,7 +547,7 @@ test.describe('Modal Focus Trapping', () => {
   });
 
   test('A11Y-064: Tab key is trapped inside modal', async ({ page }) => {
-    await openKeyboardShortcutsDialog(page);
+    await openCustomKeyBindingsDialog(page);
 
     // Get all focusable elements inside modal
     const modal = page.locator('.modal[role="dialog"]');
@@ -569,7 +568,7 @@ test.describe('Modal Focus Trapping', () => {
   });
 
   test('A11Y-065: Shift+Tab wraps backward inside modal', async ({ page }) => {
-    await openKeyboardShortcutsDialog(page);
+    await openCustomKeyBindingsDialog(page);
 
     // Shift+Tab multiple times
     for (let i = 0; i < 10; i++) {

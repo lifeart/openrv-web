@@ -27,7 +27,7 @@ test.describe('Timeline', () => {
 
   test.describe('Timeline Display', () => {
     test('TIMELINE-001: should display timeline at bottom of screen', async ({ page }) => {
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       await expect(timeline).toBeVisible();
     });
 
@@ -35,32 +35,22 @@ test.describe('Timeline', () => {
       const state = await getSessionState(page);
       expect(state.currentFrame).toBeGreaterThanOrEqual(1);
 
-      // Frame display should show the same frame
-      const frameText = await page.evaluate(() => {
-        const text = document.body.innerText;
-        const match = text.match(/(\d+)\s*[\/|of]\s*\d+/);
-        return match ? parseInt(match[1] || '0', 10) : null;
-      });
+      // The timeline is drawn on a canvas; its slider role carries the frame
+      const timeline = page.getByRole('slider', { name: 'Timeline' });
+      await expect(timeline).toHaveAttribute('aria-valuenow', String(state.currentFrame));
 
-      if (frameText !== null) {
-        expect(frameText).toBe(state.currentFrame);
-      }
+      await page.keyboard.press('ArrowRight');
+      await expect(timeline).toHaveAttribute('aria-valuenow', String(state.currentFrame + 1));
     });
 
     test('TIMELINE-003: should show total duration matching frameCount', async ({ page }) => {
       const state = await getSessionState(page);
       expect(state.frameCount).toBeGreaterThan(0);
 
-      // Duration display should show the frame count
-      const durationText = await page.evaluate(() => {
-        const text = document.body.innerText;
-        const match = text.match(/\d+\s*[\/|of]\s*(\d+)/);
-        return match ? parseInt(match[1] || '0', 10) : null;
-      });
-
-      if (durationText !== null) {
-        expect(durationText).toBe(state.frameCount);
-      }
+      await expect(page.getByRole('slider', { name: 'Timeline' })).toHaveAttribute(
+        'aria-valuemax',
+        String(state.frameCount),
+      );
     });
   });
 
@@ -70,7 +60,7 @@ test.describe('Timeline', () => {
       const initialFrame = initialState.currentFrame;
 
       // Find timeline and click at 50%
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       const box = await timeline.boundingBox();
       expect(box).not.toBeNull();
 
@@ -83,7 +73,7 @@ test.describe('Timeline', () => {
     });
 
     test('TIMELINE-011: dragging timeline should continuously update currentFrame', async ({ page }) => {
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       const box = await timeline.boundingBox();
 
       if (box) {
@@ -379,7 +369,7 @@ test.describe('Timeline', () => {
       expect(paintState.annotatedFrames.length).toBeGreaterThan(0);
 
       // Timeline should have annotation indicator (visual check)
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       await expect(timeline).toBeVisible();
 
       // Look for annotation marker elements
@@ -392,7 +382,7 @@ test.describe('Timeline', () => {
 
   test.describe('Playhead', () => {
     test('TIMELINE-070: playhead should update position when frame changes', async ({ page }) => {
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       await expect(timeline).toBeVisible();
 
       // Go to start

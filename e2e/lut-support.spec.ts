@@ -6,6 +6,7 @@ import {
   getColorState,
   captureViewerScreenshot,
   imagesAreDifferent,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -60,9 +61,13 @@ async function waitForColorStateValue(page: import('@playwright/test').Page, pro
 
 // Helper to wait for histogram to be visible
 async function waitForHistogramVisible(page: import('@playwright/test').Page) {
-  await page.waitForFunction(() => (window as any).__OPENRV_TEST__?.getViewerState()?.histogramVisible === true, {
-    timeout: 5000,
-  });
+  await page.waitForFunction(
+    () => (window as any).__OPENRV_TEST__?.getViewerState()?.histogramVisible === true,
+    undefined,
+    {
+      timeout: 5000,
+    },
+  );
 }
 
 test.describe('3D LUT Support', () => {
@@ -248,7 +253,7 @@ test.describe('3D LUT Support', () => {
   test.describe('LUT Effects', () => {
     test('LUT-E006: LUT affects histogram/scopes when enabled', async ({ page }) => {
       // Enable histogram first
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await waitForHistogramVisible(page);
 
       // Take screenshot with histogram (no LUT)
@@ -428,11 +433,11 @@ test.describe('3D LUT Support', () => {
 
         // Close panel
         await page.keyboard.press('c');
-        await page.waitForFunction(() => document.querySelector('.color-controls-panel') === null, { timeout: 2000 });
+        await expect(page.locator('.color-controls-panel')).toBeHidden();
 
         // Reopen panel
         await page.keyboard.press('c');
-        await page.waitForFunction(() => document.querySelector('.color-controls-panel') !== null, { timeout: 2000 });
+        await expect(page.locator('.color-controls-panel')).toBeVisible();
 
         // Intensity should be preserved
         state = await getColorState(page);

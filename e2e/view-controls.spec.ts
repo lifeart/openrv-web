@@ -43,7 +43,7 @@ test.describe('View Controls', () => {
       await page.waitForTimeout(200);
 
       let state = await getViewerState(page);
-      expect(state.zoom).toBeCloseTo(2, 1);
+      expect(state.pixelRatio).toBeCloseTo(2, 1);
 
       const zoomedScreenshot = await captureViewerScreenshot(page);
 
@@ -52,7 +52,7 @@ test.describe('View Controls', () => {
       await page.waitForTimeout(200);
 
       state = await getViewerState(page);
-      expect(state.zoom).toBeLessThan(2);
+      expect(state.pixelRatio).toBeLessThan(2);
 
       const fittedScreenshot = await captureViewerScreenshot(page);
       expect(imagesAreDifferent(zoomedScreenshot, fittedScreenshot)).toBe(true);
@@ -63,7 +63,7 @@ test.describe('View Controls', () => {
       await page.waitForTimeout(200);
 
       const state = await getViewerState(page);
-      expect(state.zoom).toBeCloseTo(0.5, 1);
+      expect(state.pixelRatio).toBeCloseTo(0.5, 1);
     });
 
     test('VIEW-003: clicking 100% zoom should update zoom state to 1.0', async ({ page }) => {
@@ -71,7 +71,7 @@ test.describe('View Controls', () => {
       await page.waitForTimeout(200);
 
       const state = await getViewerState(page);
-      expect(state.zoom).toBeCloseTo(1, 1);
+      expect(state.pixelRatio).toBeCloseTo(1, 1);
     });
 
     test('VIEW-004: clicking 200% zoom should update zoom state to 2.0', async ({ page }) => {
@@ -79,7 +79,7 @@ test.describe('View Controls', () => {
       await page.waitForTimeout(200);
 
       const state = await getViewerState(page);
-      expect(state.zoom).toBeCloseTo(2, 1);
+      expect(state.pixelRatio).toBeCloseTo(2, 1);
     });
 
     test('VIEW-005: clicking 400% zoom should update zoom state to 4.0', async ({ page }) => {
@@ -87,7 +87,7 @@ test.describe('View Controls', () => {
       await page.waitForTimeout(200);
 
       const state = await getViewerState(page);
-      expect(state.zoom).toBeCloseTo(4, 1);
+      expect(state.pixelRatio).toBeCloseTo(4, 1);
     });
 
     test('VIEW-006: pressing F key should fit to window', async ({ page }) => {
@@ -458,7 +458,7 @@ test.describe('View Controls', () => {
       await page.waitForTimeout(100);
 
       let state = await getViewerState(page);
-      expect(state.zoom).toBeCloseTo(2, 1);
+      expect(state.pixelRatio).toBeCloseTo(2, 1);
 
       // Step to next frame
       await page.keyboard.press('ArrowRight');
@@ -466,7 +466,7 @@ test.describe('View Controls', () => {
 
       // Zoom should be maintained
       state = await getViewerState(page);
-      expect(state.zoom).toBeCloseTo(2, 1);
+      expect(state.pixelRatio).toBeCloseTo(2, 1);
     });
 
     test('VIEW-041: pan position should persist across frame changes', async ({ page }) => {

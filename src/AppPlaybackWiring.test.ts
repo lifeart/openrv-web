@@ -106,7 +106,7 @@ function createMockVolumeControl() {
 }
 
 function createMockExportControl() {
-  return new EventEmitter();
+  return Object.assign(new EventEmitter(), { setAnnotationCountSource: vi.fn() });
 }
 
 function createMockHeaderBar() {
@@ -283,12 +283,18 @@ describe('wirePlaybackControls', () => {
       headerBar,
       controls,
       persistenceManager,
-      paintEngine: {},
+      paintEngine: { getAnnotatedFrames: () => new Set([3, 8]) },
       tabBar: {},
       sessionBridge: {},
     } as unknown as AppWiringContext;
 
     subs = wirePlaybackControls(ctx, deps);
+  });
+
+  it('PW-005d: the export menu learns how many frames have annotations', () => {
+    const { setAnnotationCountSource } = headerBar.getExportControl();
+    expect(setAnnotationCountSource).toHaveBeenCalledTimes(1);
+    expect(setAnnotationCountSource.mock.calls[0]![0]()).toBe(2);
   });
 
   it('PW-001: volumeChanged on volumeControl sets session.volume', () => {

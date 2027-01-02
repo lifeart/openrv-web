@@ -2,7 +2,7 @@
  * LUT Loader Unit Tests
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   isLUT3D,
   isLUT1D,
@@ -10,6 +10,8 @@ import {
   applyLUT3D,
   applyLUT1D,
   applyLUTToImageData,
+  createLUTTexture,
+  createLUT1DTexture,
   type LUT3D,
   type LUT1D,
 } from './LUTLoader';
@@ -679,6 +681,49 @@ DOMAIN_MAX 1.0 1.0 1.0
         expect(imageData.data[1]).toBeCloseTo(64, -1);
         expect(imageData.data[2]).toBeCloseTo(192, -1);
       });
+    });
+  });
+
+  describe('LUT textures', () => {
+    function makeGL(floatFilterable: boolean) {
+      const gl = {
+        RGB32F: 1,
+        RGB16F: 2,
+        R32F: 3,
+        R16F: 4,
+        createTexture: vi.fn(() => ({})),
+        bindTexture: vi.fn(),
+        texParameteri: vi.fn(),
+        texImage2D: vi.fn(),
+        texImage3D: vi.fn(),
+        getExtension: vi.fn((name: string) => (name === 'OES_texture_float_linear' && floatFilterable ? {} : null)),
+      };
+      return { gl, context: gl as unknown as WebGL2RenderingContext };
+    }
+
+    it('LUT-060: a 3D LUT turns on linear filtering of float textures in its context', () => {
+      const { gl, context } = makeGL(true);
+      createLUTTexture(context, parseCubeLUT(createSampleCubeLUT(2)) as LUT3D);
+
+      expect(gl.getExtension).toHaveBeenCalledWith('OES_texture_float_linear');
+      expect(gl.texImage3D.mock.calls[0]![2 as never]).toBe(gl.RGB32F);
+    });
+
+    it('LUT-061: a 3D LUT uses half floats where 32-bit floats cannot be filtered', () => {
+      const { gl, context } = makeGL(false);
+      createLUTTexture(context, parseCubeLUT(createSampleCubeLUT(2)) as LUT3D);
+
+      expect(gl.texImage3D.mock.calls[0]![2 as never]).toBe(gl.RGB16F);
+    });
+
+    it.each([
+      [true, 'R32F'],
+      [false, 'R16F'],
+    ] as const)('LUT-062: a 1D LUT with float filtering %s is stored as %s', (filterable, format) => {
+      const { gl, context } = makeGL(filterable);
+      createLUT1DTexture(context, parseCubeLUT(createSample1DLUT(4)) as LUT1D);
+
+      expect(gl.texImage2D.mock.calls[0]![2 as never]).toBe(gl[format]);
     });
   });
 });

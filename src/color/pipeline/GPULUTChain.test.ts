@@ -14,6 +14,7 @@ function createMockGL(): WebGL2RenderingContext {
     RGBA: 0x1908,
     RGB: 0x1907,
     RGB32F: 0x8815,
+    RGB16F: 0x881b,
     UNSIGNED_BYTE: 0x1401,
     FLOAT: 0x1406,
     FRAMEBUFFER: 0x8d40,
@@ -33,6 +34,7 @@ function createMockGL(): WebGL2RenderingContext {
     ARRAY_BUFFER: 0x8892,
     STATIC_DRAW: 0x88e4,
 
+    getExtension: vi.fn(() => ({})),
     createTexture: vi.fn(() => ({})),
     deleteTexture: vi.fn(),
     bindTexture: vi.fn(),
@@ -476,6 +478,58 @@ describe('GPULUTChain', () => {
       expect(gl2.drawArrays).not.toHaveBeenCalled();
 
       chain2.dispose();
+    });
+
+    it('GCHAIN-U024: asks for a redraw once a LUT that came before the shader can be applied', () => {
+      vi.useFakeTimers();
+      const COMPLETION_STATUS_KHR = 0x91b1;
+      let compiled = false;
+      const gl2 = createMockGL();
+      const status = (_object: unknown, pname: number) => (pname === COMPLETION_STATUS_KHR ? compiled : true);
+      vi.mocked(gl2.getProgramParameter).mockImplementation(status);
+      vi.mocked(gl2.getShaderParameter).mockImplementation(status);
+      const chain2 = new GPULUTChain(gl2, {});
+      const onReady = vi.fn();
+      chain2.onReady = onReady;
+      const ctx = {} as CanvasRenderingContext2D;
+
+      chain2.applyToCanvas(ctx, 4, 4);
+      vi.advanceTimersByTime(1000);
+      compiled = true;
+      vi.advanceTimersByTime(1000);
+      expect(onReady).not.toHaveBeenCalled(); // no LUT, nothing was left out
+
+      compiled = false;
+      const chain3 = new GPULUTChain(gl2, {});
+      chain3.onReady = onReady;
+      chain3.setLookLUT(createTestLUT3D());
+      chain3.applyToCanvas(ctx, 4, 4);
+      chain3.applyToCanvas(ctx, 4, 4);
+      vi.advanceTimersByTime(1000);
+      expect(onReady).not.toHaveBeenCalled();
+      compiled = true;
+      vi.advanceTimersByTime(1000);
+      expect(onReady).toHaveBeenCalledTimes(1);
+
+      chain2.dispose();
+      chain3.dispose();
+      vi.useRealTimers();
+    });
+
+    it('GCHAIN-U025: stops waiting for the shader when disposed', () => {
+      vi.useFakeTimers();
+      const gl2 = createMockGL();
+      const status = (_object: unknown, pname: number) => pname !== 0x91b1;
+      vi.mocked(gl2.getProgramParameter).mockImplementation(status);
+      vi.mocked(gl2.getShaderParameter).mockImplementation(status);
+      const chain2 = new GPULUTChain(gl2, {});
+      chain2.setFileLUT(createTestLUT3D());
+      chain2.applyToCanvas({} as CanvasRenderingContext2D, 4, 4);
+      expect(vi.getTimerCount()).toBe(1);
+
+      chain2.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.useRealTimers();
     });
   });
 });
