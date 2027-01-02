@@ -23,6 +23,10 @@ function click(button: HTMLElement, onClick?: () => void): void {
   onClick?.();
 }
 
+function press(key: string): void {
+  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+}
+
 describe('pointerFocus', () => {
   let stop: () => void;
 
@@ -48,6 +52,7 @@ describe('pointerFocus', () => {
     const [first, second] = [addButton(), addButton()];
     click(first);
     vi.runAllTimers();
+    press('Tab');
     second.focus();
     expect(isPointerFocused(second)).toBe(false);
     expect(isKeyboardFocused(second)).toBe(true);
@@ -68,6 +73,31 @@ describe('pointerFocus', () => {
     const [item, trigger] = [addButton(), addButton()];
     click(item, () => trigger.focus());
     expect(isPointerFocused(trigger)).toBe(true);
+  });
+
+  it('PTRF-006: a clicked button that gets focus back from Escape still counts as clicked', () => {
+    const [trigger, item] = [addButton(), addButton()];
+    click(trigger, () => item.focus());
+    vi.runAllTimers();
+    press('Escape');
+    trigger.focus();
+    expect(isPointerFocused(trigger)).toBe(true);
+    expect(isKeyboardFocused(trigger)).toBe(false);
+  });
+
+  it('PTRF-007: a button reached with Tab keeps keyboard focus when Escape returns to it', () => {
+    const [trigger, item] = [addButton(), addButton()];
+    click(trigger);
+    vi.runAllTimers();
+    press('Tab');
+    item.focus();
+    press('Tab');
+    trigger.focus();
+    press('Enter');
+    item.focus();
+    press('Escape');
+    trigger.focus();
+    expect(isKeyboardFocused(trigger)).toBe(true);
   });
 
   it('PTRF-005: stops watching', () => {

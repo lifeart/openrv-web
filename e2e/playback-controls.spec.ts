@@ -457,9 +457,10 @@ test.describe('Playback Controls', () => {
       await page.keyboard.press('Home');
       await waitForFrame(page, 2);
 
-      // Start playback and wait for it to stop (once mode)
+      // Three frames play for about 1/8 s, too short to catch the playing state
+      // by polling. Reaching the out point shows that playback ran.
       await page.keyboard.press('Space');
-      await waitForPlaybackState(page, true);
+      await waitForFrame(page, 4, 5000);
       await waitForPlaybackState(page, false, 5000);
 
       // Should stop playing at out point
