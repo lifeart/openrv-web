@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createLookSetters } from '../../../test/lookSetters';
 import { SessionSerializer, type SessionComponents } from './SessionSerializer';
 import type { SessionState, MediaReference } from './SessionState';
 import { PaintEngine } from '../../paint/PaintEngine';
@@ -137,6 +138,7 @@ function createMockComponents(): SessionComponents {
       isOCIOEnabled: vi.fn().mockReturnValue(false),
       getDisplayColorState: vi.fn().mockReturnValue({ ...DEFAULT_DISPLAY_COLOR_STATE }),
       getGamutMappingState: vi.fn().mockReturnValue({ ...DEFAULT_GAMUT_MAPPING_STATE }),
+      ...createLookSetters(),
       getToneMappingState: vi.fn().mockReturnValue({ ...DEFAULT_TONE_MAPPING_STATE }),
       getGhostFrameState: vi.fn().mockReturnValue({ ...DEFAULT_GHOST_FRAME_STATE }),
       getStereoState: vi.fn().mockReturnValue({ ...DEFAULT_STEREO_STATE }),

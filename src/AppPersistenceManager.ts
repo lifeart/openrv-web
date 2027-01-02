@@ -11,6 +11,7 @@ import type { Viewer } from './ui/components/Viewer';
 import type { ViewerAccessor } from './core/viewer/ViewerAccessor';
 import type { PaintEngine } from './paint/PaintEngine';
 import { SessionSerializer } from './core/session/SessionSerializer';
+import { captureLook, type ViewerLook } from './core/session/ViewerLook';
 import { SessionGTOExporter } from './core/session/SessionGTOExporter';
 import type { SessionGTOStore } from './core/session/SessionGTOStore';
 import type { AutoSaveManager } from './core/session/AutoSaveManager';
@@ -58,6 +59,8 @@ export interface PersistenceManagerContext {
   cacheManager?: MediaCacheManager;
   parControl?: { setState: (state: any) => void };
   backgroundPatternControl?: { setState: (state: any) => void };
+  /** Show the restored tone mapping, curves, stereo, comparison and effects in their controls. */
+  syncLookControls?: (look: ViewerLook) => void;
 }
 
 export class AppPersistenceManager {
@@ -283,6 +286,8 @@ export class AppPersistenceManager {
     if (state.watermark && watermarkControl) watermarkControl.setState(state.watermark);
     if (state.par && parControl) parControl.setState(state.par);
     if (state.backgroundPattern && backgroundPatternControl) backgroundPatternControl.setState(state.backgroundPattern);
+    // From the viewer and not from the file: it also holds the defaults of what the file leaves out
+    this.ctx.syncLookControls?.(captureLook(this.ctx.viewer));
   }
 
   /**
@@ -340,18 +345,8 @@ export class AppPersistenceManager {
     const viewer: ViewerAccessor = this.ctx.viewer;
     const warnings: string[] = [];
 
-    const toneMapping = viewer.getToneMappingState();
-    if (toneMapping.enabled && toneMapping.operator !== 'off') {
-      warnings.push('Tone mapping settings are active but may not be fully preserved in the saved project.');
-    }
-
     if (viewer.isOCIOEnabled()) {
       warnings.push('OCIO color management is active but cannot be serialized.');
-    }
-
-    const displayColor = viewer.getDisplayColorState();
-    if (displayColor.transferFunction && displayColor.transferFunction !== 'srgb') {
-      warnings.push('Custom display color settings may not be fully preserved.');
     }
 
     return warnings;

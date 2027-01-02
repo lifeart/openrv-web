@@ -34,6 +34,7 @@ import type { VersionGroup } from './VersionManager';
 import type { StatusEntry } from './StatusManager';
 import type { SerializedGraph } from './SessionManagerTypes';
 import type { RVEDLEntry } from '../../formats/RVEDLParser';
+import type { ViewerLook } from './ViewerLook';
 import type { SerializableLUTPipelineState } from '../../color/pipeline/LUTPipelineState';
 
 /** Schema version for migration support */
@@ -177,6 +178,8 @@ export interface SessionState {
   par?: PARState;
   /** Background pattern for alpha visualization (optional, defaults to black) */
   backgroundPattern?: BackgroundPatternState;
+  /** Tone mapping, curves, stereo, comparison and effects (absent in older projects) */
+  look?: Partial<ViewerLook>;
   /** Playlist state (optional) */
   playlist?: PlaylistState;
   /** Notes/comments (optional) */

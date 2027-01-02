@@ -3,6 +3,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createLookSetters } from '../../../test/lookSetters';
+import { createDefaultLook } from './ViewerLook';
 import { SessionSerializer, type SessionComponents } from './SessionSerializer';
 import type { SessionState } from './SessionState';
 import { SESSION_STATE_VERSION } from './SessionState';
@@ -851,22 +853,7 @@ describe('SessionSerializer', () => {
       const components = createMockComponents();
       const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
 
-      expect(gaps.length).toBeGreaterThanOrEqual(13);
-
-      const names = gaps.map((g) => g.name);
-      expect(names).toContain('OCIO configuration');
-      expect(names).toContain('Display profile');
-      expect(names).toContain('Gamut mapping');
-      expect(names).toContain('Color inversion');
-      expect(names).toContain('Curves');
-      expect(names).toContain('Tone mapping');
-      expect(names).toContain('Ghost frames');
-      expect(names).toContain('Stereo mode');
-      expect(names).toContain('Stereo eye transforms');
-      expect(names).toContain('Stereo align mode');
-      expect(names).toContain('Channel isolation');
-      expect(names).toContain('Difference matte');
-      expect(names).toContain('Blend mode');
+      expect(gaps.map((g) => g.name)).toEqual(['OCIO configuration']);
     });
 
     it('SER-GAP-002: all gaps report inactive when viewer is at defaults', () => {
@@ -888,154 +875,6 @@ describe('SessionSerializer', () => {
       expect(ocio.category).toBe('color');
     });
 
-    it('SER-GAP-004: detects active tone mapping', () => {
-      const components = createMockComponents();
-      (components.viewer.getToneMappingState as ReturnType<typeof vi.fn>).mockReturnValue({
-        ...DEFAULT_TONE_MAPPING_STATE,
-        enabled: true,
-        operator: 'aces',
-      });
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const tm = gaps.find((g) => g.name === 'Tone mapping')!;
-      expect(tm.isActive).toBe(true);
-      expect(tm.category).toBe('view');
-    });
-
-    it('SER-GAP-005: detects active stereo mode', () => {
-      const components = createMockComponents();
-      (components.viewer.getStereoState as ReturnType<typeof vi.fn>).mockReturnValue({
-        mode: 'anaglyph',
-        eyeSwap: false,
-        offset: 0,
-      });
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const stereo = gaps.find((g) => g.name === 'Stereo mode')!;
-      expect(stereo.isActive).toBe(true);
-    });
-
-    it('SER-GAP-006: detects active ghost frames', () => {
-      const components = createMockComponents();
-      (components.viewer.getGhostFrameState as ReturnType<typeof vi.fn>).mockReturnValue({
-        ...DEFAULT_GHOST_FRAME_STATE,
-        enabled: true,
-      });
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const ghost = gaps.find((g) => g.name === 'Ghost frames')!;
-      expect(ghost.isActive).toBe(true);
-    });
-
-    it('SER-GAP-007: detects active channel isolation', () => {
-      const components = createMockComponents();
-      (components.viewer.getChannelMode as ReturnType<typeof vi.fn>).mockReturnValue('red');
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const channel = gaps.find((g) => g.name === 'Channel isolation')!;
-      expect(channel.isActive).toBe(true);
-    });
-
-    it('SER-GAP-008: detects active difference matte', () => {
-      const components = createMockComponents();
-      (components.viewer.getDifferenceMatteState as ReturnType<typeof vi.fn>).mockReturnValue({
-        ...DEFAULT_DIFFERENCE_MATTE_STATE,
-        enabled: true,
-      });
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const dm = gaps.find((g) => g.name === 'Difference matte')!;
-      expect(dm.isActive).toBe(true);
-      expect(dm.category).toBe('compare');
-    });
-
-    it('SER-GAP-009: detects active blend mode', () => {
-      const components = createMockComponents();
-      (components.viewer.getBlendModeState as ReturnType<typeof vi.fn>).mockReturnValue({
-        ...DEFAULT_BLEND_MODE_STATE,
-        mode: 'multiply',
-        flickerFrame: 0,
-      });
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const bm = gaps.find((g) => g.name === 'Blend mode')!;
-      expect(bm.isActive).toBe(true);
-    });
-
-    it('SER-GAP-010: detects active display profile', () => {
-      const components = createMockComponents();
-      (components.viewer.getDisplayColorState as ReturnType<typeof vi.fn>).mockReturnValue({
-        ...DEFAULT_DISPLAY_COLOR_STATE,
-        displayGamma: 2.2,
-      });
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const dp = gaps.find((g) => g.name === 'Display profile')!;
-      expect(dp.isActive).toBe(true);
-    });
-
-    it('SER-GAP-011: detects active gamut mapping', () => {
-      const components = createMockComponents();
-      (components.viewer.getGamutMappingState as ReturnType<typeof vi.fn>).mockReturnValue({
-        ...DEFAULT_GAMUT_MAPPING_STATE,
-        mode: 'clip',
-      });
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const gm = gaps.find((g) => g.name === 'Gamut mapping')!;
-      expect(gm.isActive).toBe(true);
-    });
-
-    it('SER-GAP-013: detects active color inversion', () => {
-      const components = createMockComponents();
-      (components.viewer.getColorInversion as ReturnType<typeof vi.fn>).mockReturnValue(true);
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const ci = gaps.find((g) => g.name === 'Color inversion')!;
-      expect(ci.isActive).toBe(true);
-      expect(ci.category).toBe('color');
-    });
-
-    it('SER-GAP-014: detects active curves', () => {
-      const components = createMockComponents();
-      const nonDefaultCurves = createDefaultCurvesData();
-      nonDefaultCurves.master.points = [
-        { x: 0, y: 0 },
-        { x: 0.5, y: 0.7 },
-        { x: 1, y: 1 },
-      ];
-      (components.viewer.getCurves as ReturnType<typeof vi.fn>).mockReturnValue(nonDefaultCurves);
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const curves = gaps.find((g) => g.name === 'Curves')!;
-      expect(curves.isActive).toBe(true);
-      expect(curves.category).toBe('color');
-    });
-
-    it('SER-GAP-015: detects active stereo eye transforms', () => {
-      const components = createMockComponents();
-      (components.viewer.getStereoEyeTransforms as ReturnType<typeof vi.fn>).mockReturnValue({
-        left: { flipH: true, flipV: false, rotation: 0, scale: 1.0, translateX: 0, translateY: 0 },
-        right: { flipH: false, flipV: false, rotation: 0, scale: 1.0, translateX: 0, translateY: 0 },
-        linked: false,
-      });
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const set = gaps.find((g) => g.name === 'Stereo eye transforms')!;
-      expect(set.isActive).toBe(true);
-      expect(set.category).toBe('view');
-    });
-
-    it('SER-GAP-016: detects active stereo align mode', () => {
-      const components = createMockComponents();
-      (components.viewer.getStereoAlignMode as ReturnType<typeof vi.fn>).mockReturnValue('grid');
-
-      const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
-      const sam = gaps.find((g) => g.name === 'Stereo align mode')!;
-      expect(sam.isActive).toBe(true);
-      expect(sam.category).toBe('view');
-    });
-
     it('SER-GAP-012: every gap has non-empty impact description', () => {
       const components = createMockComponents();
       const gaps = SessionSerializer.getSerializationGaps(components.viewer as any);
@@ -1052,16 +891,10 @@ describe('SessionSerializer', () => {
 
       const components = createMockComponents();
       (components.viewer.isOCIOEnabled as ReturnType<typeof vi.fn>).mockReturnValue(true);
-      (components.viewer.getToneMappingState as ReturnType<typeof vi.fn>).mockReturnValue({
-        ...DEFAULT_TONE_MAPPING_STATE,
-        enabled: true,
-        operator: 'aces',
-      });
 
       SessionSerializer.toJSON(components, 'TestGapWarn');
 
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('OCIO configuration'));
-      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Tone mapping'));
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('NOT saved'));
 
       consoleSpy.mockRestore();
@@ -1088,10 +921,6 @@ describe('SessionSerializer', () => {
       const components = createMockComponents();
       // Make some gaps active
       (components.viewer.isOCIOEnabled as ReturnType<typeof vi.fn>).mockReturnValue(true);
-      (components.viewer.getToneMappingState as ReturnType<typeof vi.fn>).mockReturnValue({
-        enabled: true,
-        operator: 'reinhard',
-      });
       const state = SessionSerializer.createEmpty();
 
       const result = await SessionSerializer.fromJSON(state, components);
@@ -1099,7 +928,6 @@ describe('SessionSerializer', () => {
       const gapWarning = result.warnings.find((w) => w.includes('not saved in project files'));
       expect(gapWarning).toBeDefined();
       expect(gapWarning).toContain('OCIO configuration');
-      expect(gapWarning).toContain('Tone mapping');
     });
 
     it('SER-GAP-031: fromJSON omits gap warning when all states are at defaults', async () => {
@@ -1372,20 +1200,22 @@ describe('SessionSerializer', () => {
   // Issue #136: omitted viewer states leak from previous session
   // -----------------------------------------------------------------------
   describe('issue #136: reset omitted viewer states on load', () => {
-    it('SER-RST-001: fromJSON calls reset methods for omitted viewer states', async () => {
+    it('SER-RST-001: fromJSON sets omitted viewer states to their defaults', async () => {
       const components = createMockComponents();
       const state = SessionSerializer.createEmpty();
 
       await SessionSerializer.fromJSON(state, components);
 
       const viewer = components.viewer as any;
-      expect(viewer.resetToneMappingState).toHaveBeenCalled();
-      expect(viewer.resetGhostFrameState).toHaveBeenCalled();
-      expect(viewer.resetStereoState).toHaveBeenCalled();
-      expect(viewer.resetStereoEyeTransforms).toHaveBeenCalled();
-      expect(viewer.resetStereoAlignMode).toHaveBeenCalled();
-      expect(viewer.resetChannelMode).toHaveBeenCalled();
-      expect(viewer.resetDifferenceMatteState).toHaveBeenCalled();
+      const defaults = createDefaultLook();
+      expect(viewer.setToneMappingState).toHaveBeenCalledWith(defaults.toneMapping);
+      expect(viewer.setGhostFrameState).toHaveBeenCalledWith(defaults.ghostFrames);
+      expect(viewer.setStereoState).toHaveBeenCalledWith(defaults.stereo);
+      expect(viewer.setStereoEyeTransforms).toHaveBeenCalledWith(defaults.stereoEyeTransforms);
+      expect(viewer.setStereoAlignMode).toHaveBeenCalledWith('off');
+      expect(viewer.setChannelMode).toHaveBeenCalledWith('rgb');
+      expect(viewer.setDifferenceMatteState).toHaveBeenCalledWith(defaults.differenceMatte);
+      expect(viewer.setCurves).toHaveBeenCalledWith(defaults.curves);
     });
   });
 
@@ -1898,6 +1728,7 @@ function createMockComponents(): SessionComponents {
       isOCIOEnabled: vi.fn().mockReturnValue(false),
       getDisplayColorState: vi.fn().mockReturnValue({ ...DEFAULT_DISPLAY_COLOR_STATE }),
       getGamutMappingState: vi.fn().mockReturnValue({ ...DEFAULT_GAMUT_MAPPING_STATE }),
+      ...createLookSetters(),
       getToneMappingState: vi.fn().mockReturnValue({ ...DEFAULT_TONE_MAPPING_STATE }),
       getGhostFrameState: vi.fn().mockReturnValue({ ...DEFAULT_GHOST_FRAME_STATE }),
       getStereoState: vi.fn().mockReturnValue({ ...DEFAULT_STEREO_STATE }),

@@ -23,8 +23,14 @@ Click the Save button in the header bar or use the Export menu to save the curre
 | **View** | Zoom level, pan position |
 | **Transform** | Rotation, flip, scale, translate |
 | **Crop** | Crop enabled state and region |
+| **Tone mapping and gamut** | Operator with its parameters, gamut mapping |
+| **Curves and inversion** | Curve points per channel, color inversion |
+| **Channel view** | Isolated channel (RGB, R, G, B, A, luminance) |
+| **Stereo** | Mode, eye swap, offset, transforms per eye, alignment overlay |
+| **Effects** | Deinterlace, film emulation, perspective correction, stabilization, uncrop, noise reduction |
+| **Ghost frames** | Enabled state, number of frames, opacity, tint |
 | **Lens distortion** | K1, K2, center parameters |
-| **Wipe/Compare** | Wipe mode, position, angle |
+| **Wipe/Compare** | Wipe mode, position, angle, difference matte, blend mode |
 | **Layer stack** | Layer blend modes and opacity |
 | **LUT** | LUT file path reference and intensity |
 | **Filters** | Blur, sharpen settings |
@@ -33,6 +39,14 @@ Click the Save button in the header bar or use the Export menu to save the curre
 | **EDL entries** | Edit Decision List entries |
 | **Playlist** | Clip list with in/out points and loop mode |
 | **Node graph** | Graph topology, node connections, and properties (when a graph is active) |
+
+### What Is Not Saved
+
+- **OCIO configuration**: it refers to files that a project does not hold. The app warns when OCIO is active.
+- **Display profile**: it describes the screen, so it stays with this browser and applies to every project.
+- **LUT data**: a project names its LUTs, and you load the files again.
+
+Settings that a project does not hold, for example because an older version saved it, go back to their defaults when it is loaded.
 
 ## Loading a Session
 

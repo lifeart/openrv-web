@@ -1,6 +1,6 @@
 # Session Management
 
-Session management in OpenRV Web preserves most of a review session's state -- media references, color corrections, annotations, playback position, view configuration, and more. Some viewer states (such as OCIO configuration, tone mapping, stereo mode, and difference matte) are not yet serialized; see [Known Omissions](#known-omissions) for the full list. The system provides manual snapshots, automatic saving with crash recovery, and a portable session file format.
+Session management in OpenRV Web preserves most of a review session's state -- media references, color corrections, annotations, playback position, view configuration, and more. The OCIO configuration and the display profile are not part of it; see [Known Omissions](#known-omissions). The system provides manual snapshots, automatic saving with crash recovery, and a portable session file format.
 
 This is the canonical reference for all session persistence features. For a brief overview of the `.orvproject` save/load workflow, see [Session Save and Load](../export/sessions.md).
 
@@ -8,7 +8,7 @@ This is the canonical reference for all session persistence features. For a brie
 
 ## The .orvproject Format
 
-OpenRV Web uses the `.orvproject` file format for session persistence. This is a JSON file containing a versioned schema that captures most of the current viewer state. Some viewer states are not yet serialized; see [Known Omissions](#known-omissions) below.
+OpenRV Web uses the `.orvproject` file format for session persistence. This is a JSON file containing a versioned schema that captures the current viewer state, apart from the [Known Omissions](#known-omissions) below.
 
 ### What Is Saved
 
@@ -24,7 +24,15 @@ OpenRV Web uses the `.orvproject` file format for session persistence. This is a
 | Transform | Rotation, flip, scale, translate |
 | Crop | Enabled state and crop region |
 | Lens distortion | K1, K2, center parameters |
-| Wipe/Compare | Wipe mode, position, angle |
+| Wipe/Compare | Wipe mode, position, angle; difference matte (enabled, gain, heatmap); blend mode (mode, opacity, flicker rate, ratio) |
+| Tone mapping | Enabled state, operator and its parameters |
+| Gamut mapping | Mode, source and target gamut, highlighting |
+| Curves | Points per channel |
+| Color inversion | Enabled state |
+| Channel isolation | RGB, R, G, B, A or luminance |
+| Stereo | Mode, eye swap, offset; transforms per eye; alignment overlay |
+| Ghost frames | Enabled state, number of frames, opacity, tint |
+| Effects | Deinterlace, film emulation, perspective correction, stabilization, uncrop |
 | Layer stack | Layer blend modes and opacity |
 | LUT | LUT file path reference and blend intensity |
 | LUT pipeline | Per-source and display LUT stage assignments (names, enabled flags, intensities) |
@@ -36,28 +44,14 @@ OpenRV Web uses the `.orvproject` file format for session persistence. This is a
 
 ### Known Omissions
 
-The following viewer states are **not** saved in `.orvproject` files. They revert to defaults when a project is reloaded. The serializer logs a console warning when any of these are actively non-default at save time.
+Two viewer states are **not** saved in `.orvproject` files.
 
-| Category | Omitted State |
-|----------|---------------|
-| Color pipeline | OCIO configuration (config name, color spaces, view, look) |
-| Color pipeline | Display profile (transfer function, display gamma) |
-| Color pipeline | Gamut mapping (mode, source/target gamut) |
-| Color pipeline | Color inversion |
-| Color pipeline | Curves (per-channel curve adjustments) |
-| View / Compare | Tone mapping (operator and parameters) |
-| View / Compare | Ghost frames (enabled, frame count, opacity, tint) |
-| View / Compare | Stereo mode (mode, eye swap, convergence offset) |
-| View / Compare | Stereo eye transforms (per-eye flip, rotation, scale, translate) |
-| View / Compare | Stereo align mode |
-| View / Compare | Difference matte (enabled, gain, heatmap) |
-| View / Compare | Blend mode (mode, opacity, flicker frame) |
-| View / Compare | Channel isolation mode (R/G/B/A/luminance) |
-| Effects | Deinterlace (enabled, mode) |
-| Effects | Film emulation (enabled, stock, intensity) |
-| Effects | Perspective correction (enabled, corner points, quality) |
-| Effects | Stabilization (enabled, smoothing, crop mode) |
-| Effects | Uncrop (active, dimensions, offset) |
+| State | Why |
+|-------|-----|
+| OCIO configuration (config name, color spaces, view, look) | It refers to files that a project does not hold. The app warns when OCIO is active at save time |
+| Display profile (transfer function, display gamma, brightness) | It belongs to the screen. This browser keeps it and applies it to every project |
+
+Settings that are missing in a project, for example because an older version saved it, go back to their defaults when it is loaded. Nothing of the previous session stays.
 
 ### Schema Versioning
 

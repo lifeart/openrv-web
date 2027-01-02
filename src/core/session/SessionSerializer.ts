@@ -35,20 +35,10 @@ import { DEFAULT_PAINT_EFFECTS } from '../../paint/types';
 import { showFileReloadPrompt, showSequenceReloadPrompt, FILE_RELOAD_CANCEL } from '../../ui/components/shared/Modal';
 import { SUPPORTED_MEDIA_ACCEPT, isDecoderBackedExtension } from '../../utils/media/SupportedMediaFormats';
 import type { MediaCacheManager } from '../../cache/MediaCacheManager';
+import { applyLook, captureLook } from './ViewerLook';
 import { serializeRepresentation } from '../types/representation';
 import type { AddRepresentationConfig } from '../types/representation';
-import { DEFAULT_TONE_MAPPING_STATE, DEFAULT_GAMUT_MAPPING_STATE } from '../types/effects';
-import { DEFAULT_STEREO_STATE } from '../types/stereo';
 import type { StereoInputFormat } from '../types/stereo';
-import { DEFAULT_GHOST_FRAME_STATE } from '../../ui/components/GhostFrameControl';
-import { DEFAULT_DISPLAY_COLOR_STATE } from '../../color/DisplayTransfer';
-import { DEFAULT_DIFFERENCE_MATTE_STATE } from '../../ui/components/DifferenceMatteControl';
-import { DEFAULT_BLEND_MODE_STATE } from '../../ui/components/ComparisonManager';
-import { isDefaultCurves } from '../../color/ColorCurves';
-import { isDefaultStereoEyeTransformState, DEFAULT_STEREO_ALIGN_MODE } from '../../stereo/StereoRenderer';
-import { isDeinterlaceActive } from '../../filters/Deinterlace';
-import { isFilmEmulationActive } from '../../filters/FilmEmulation';
-import { isPerspectiveActive } from '../../transform/PerspectiveCorrection';
 
 import { Logger } from '../../utils/Logger';
 
@@ -81,33 +71,10 @@ export interface SerializationGap {
  * Session Serializer - handles save/load of .orvproject files
  */
 export class SessionSerializer {
-  // TODO: The following viewer states are NOT serialized and will be lost on
-  // save/load. Each is tracked by getSerializationGaps() so callers can warn
-  // users about data that won't survive a round-trip.
-  //
-  // Color pipeline gaps:
-  //   - OCIO configuration (config name, input/working/display color spaces, view, look)
-  //   - Display profile (transfer function, display gamma)
-  //   - Gamut mapping (mode, source/target gamut)
-  //   - Color inversion (enabled/disabled)
-  //   - Curves (per-channel curve adjustments)
-  //
-  // View/comparison gaps:
-  //   - Tone mapping (operator + parameters)
-  //   - Ghost frames (enabled, frame count, opacity, tint)
-  //   - Stereo mode (mode, eye swap, offset)
-  //   - Stereo eye transforms (per-eye flip, rotation, scale, translate)
-  //   - Stereo align mode (off, grid, crosshair, difference, edges)
-  //   - Compare state: difference matte (enabled, gain, heatmap)
-  //   - Compare state: blend mode (mode, opacity, flicker frame)
-  //   - Channel isolation mode (R/G/B/A/luminance)
-  //
-  // Effects-tab gaps (fix #130):
-  //   - Deinterlace (enabled, mode)
-  //   - Film emulation (enabled, stock, intensity)
-  //   - Perspective correction (enabled, corner points, quality)
-  //   - Stabilization (enabled, smoothing, crop mode)
-  //   - Uncrop (active, dimensions, offset)
+  // Not saved: the OCIO configuration (config name, color spaces, view, look). It
+  // refers to files that a project does not hold. getSerializationGaps() reports it, so
+  // callers can warn the user. The display profile is not saved on purpose: it belongs
+  // to the screen and stays in the preferences of this computer.
 
   /**
    * Return the list of viewer states that are NOT currently serialized,
@@ -127,157 +94,6 @@ export class SessionSerializer {
       impact: 'OCIO color space transforms will revert to defaults on reload',
     });
 
-    const displayColor = viewer.getDisplayColorState();
-    const displayColorActive =
-      displayColor.transferFunction !== DEFAULT_DISPLAY_COLOR_STATE.transferFunction ||
-      displayColor.displayGamma !== DEFAULT_DISPLAY_COLOR_STATE.displayGamma;
-    gaps.push({
-      name: 'Display profile',
-      category: 'color',
-      isActive: displayColorActive,
-      impact: 'Display transfer function and gamma will revert to defaults on reload',
-    });
-
-    const gamutMapping = viewer.getGamutMappingState();
-    const gamutMappingActive = gamutMapping.mode !== DEFAULT_GAMUT_MAPPING_STATE.mode;
-    gaps.push({
-      name: 'Gamut mapping',
-      category: 'color',
-      isActive: gamutMappingActive,
-      impact: 'Gamut mapping will be disabled on reload',
-    });
-
-    const colorInversion = viewer.getColorInversion();
-    gaps.push({
-      name: 'Color inversion',
-      category: 'color',
-      isActive: colorInversion,
-      impact: 'Color inversion will be disabled on reload',
-    });
-
-    const curves = viewer.getCurves();
-    gaps.push({
-      name: 'Curves',
-      category: 'color',
-      isActive: !isDefaultCurves(curves),
-      impact: 'Curve adjustments will revert to identity on reload',
-    });
-
-    // --- View gaps ---
-
-    const toneMapping = viewer.getToneMappingState();
-    const toneMappingActive = toneMapping.enabled || toneMapping.operator !== DEFAULT_TONE_MAPPING_STATE.operator;
-    gaps.push({
-      name: 'Tone mapping',
-      category: 'view',
-      isActive: toneMappingActive,
-      impact: 'Tone mapping operator and parameters will revert to defaults on reload',
-    });
-
-    const ghostFrame = viewer.getGhostFrameState();
-    const ghostFrameActive = ghostFrame.enabled !== DEFAULT_GHOST_FRAME_STATE.enabled;
-    gaps.push({
-      name: 'Ghost frames',
-      category: 'view',
-      isActive: ghostFrameActive,
-      impact: 'Ghost frame overlay will be disabled on reload',
-    });
-
-    const stereo = viewer.getStereoState();
-    const stereoActive = stereo.mode !== DEFAULT_STEREO_STATE.mode;
-    gaps.push({
-      name: 'Stereo mode',
-      category: 'view',
-      isActive: stereoActive,
-      impact: 'Stereo display mode will revert to off on reload',
-    });
-
-    const stereoEyeTransforms = viewer.getStereoEyeTransforms();
-    gaps.push({
-      name: 'Stereo eye transforms',
-      category: 'view',
-      isActive: !isDefaultStereoEyeTransformState(stereoEyeTransforms),
-      impact: 'Per-eye stereo transforms will revert to identity on reload',
-    });
-
-    const stereoAlignMode = viewer.getStereoAlignMode();
-    gaps.push({
-      name: 'Stereo align mode',
-      category: 'view',
-      isActive: stereoAlignMode !== DEFAULT_STEREO_ALIGN_MODE,
-      impact: 'Stereo alignment overlay will be disabled on reload',
-    });
-
-    const channelMode = viewer.getChannelMode();
-    const channelActive = channelMode !== 'rgb';
-    gaps.push({
-      name: 'Channel isolation',
-      category: 'view',
-      isActive: channelActive,
-      impact: 'Channel isolation will revert to RGB on reload',
-    });
-
-    // --- Effects-tab gaps (fix #130) ---
-
-    const deinterlaceParams = viewer.getDeinterlaceParams();
-    gaps.push({
-      name: 'Deinterlace',
-      category: 'view',
-      isActive: isDeinterlaceActive(deinterlaceParams),
-      impact: 'Deinterlace settings will revert to defaults on reload',
-    });
-
-    const filmEmulationParams = viewer.getFilmEmulationParams();
-    gaps.push({
-      name: 'Film emulation',
-      category: 'view',
-      isActive: isFilmEmulationActive(filmEmulationParams),
-      impact: 'Film emulation settings will revert to defaults on reload',
-    });
-
-    const perspectiveParams = viewer.getPerspectiveParams();
-    gaps.push({
-      name: 'Perspective correction',
-      category: 'view',
-      isActive: isPerspectiveActive(perspectiveParams),
-      impact: 'Perspective correction will revert to defaults on reload',
-    });
-
-    const stabilizationParams = viewer.getStabilizationParams();
-    gaps.push({
-      name: 'Stabilization',
-      category: 'view',
-      isActive: stabilizationParams.enabled === true,
-      impact: 'Stabilization settings will revert to defaults on reload',
-    });
-
-    const uncropActive = viewer.isUncropActive();
-    gaps.push({
-      name: 'Uncrop',
-      category: 'view',
-      isActive: uncropActive,
-      impact: 'Uncrop padding will be removed on reload',
-    });
-
-    // --- Compare gaps ---
-
-    const differenceMatte = viewer.getDifferenceMatteState();
-    const differenceMatteActive = differenceMatte.enabled !== DEFAULT_DIFFERENCE_MATTE_STATE.enabled;
-    gaps.push({
-      name: 'Difference matte',
-      category: 'compare',
-      isActive: differenceMatteActive,
-      impact: 'Difference matte comparison will be disabled on reload',
-    });
-
-    const blendMode = viewer.getBlendModeState();
-    const blendModeActive = blendMode.mode !== DEFAULT_BLEND_MODE_STATE.mode;
-    gaps.push({
-      name: 'Blend mode',
-      category: 'compare',
-      isActive: blendModeActive,
-      impact: 'Blend mode comparison will revert to off on reload',
-    });
     return gaps;
   }
 
@@ -359,6 +175,7 @@ export class SessionSerializer {
       lutPipeline: viewer.getLUTPipeline().getSerializableState(),
       par: viewer.getPARState(),
       backgroundPattern: viewer.getBackgroundPatternState(),
+      look: captureLook(viewer),
       ...(components.playlistManager ? { playlist: components.playlistManager.getState() } : {}),
       ...(serializedGraph ? { graph: serializedGraph } : {}),
       notes: session.noteManager.toSerializable(),
@@ -832,15 +649,10 @@ export class SessionSerializer {
       );
     }
 
-    // Reset omitted viewer states to defaults so that stale state from the
-    // previous session does not leak into the newly-loaded project (fix #136).
-    viewer.resetToneMappingState();
-    viewer.resetGhostFrameState();
-    viewer.resetStereoState();
-    viewer.resetStereoEyeTransforms();
-    viewer.resetStereoAlignMode();
-    viewer.resetChannelMode();
-    viewer.resetDifferenceMatteState();
+    // Restore tone mapping, curves, stereo, comparison and effects. What the project
+    // does not hold goes back to defaults, so that stale state from the previous
+    // session does not leak into the newly-loaded project (fix #136).
+    applyLook(viewer, migrated.look);
 
     // Append warnings about viewer states that are not persisted in the project
     // file, so the caller can surface them to the user.  Only warn about gaps

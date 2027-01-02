@@ -88,6 +88,7 @@ import { getIconSvg } from './ui/components/shared/Icons';
 import { createPanel, createPanelHeader, type Panel } from './ui/components/shared/Panel';
 import { probeAsync } from './utils/probe';
 import type { Session } from './core/session/Session';
+import type { ViewerLook } from './core/session/ViewerLook';
 import type { Viewer } from './ui/components/Viewer';
 import type { PaintEngine } from './paint/PaintEngine';
 import type { DisplayCapabilities } from './color/DisplayCapabilities';
@@ -1032,6 +1033,32 @@ export class AppControlRegistry {
 
   hideSlateEditorPanel(): void {
     this.slateEditorPanel.hide();
+  }
+
+  /** Show restored settings in their controls. Setting a control also sets the viewer. */
+  syncLook(look: ViewerLook): void {
+    this.curvesControl.setCurves(look.curves);
+    this.colorInversionToggle.setEnabled(look.colorInversion);
+    this.toneMappingControl.setState(look.toneMapping);
+    this.gamutMappingControl.setState(look.gamutMapping);
+    this.channelSelect.setChannel(look.channelMode);
+    // Turning stereo off resets the two controls after it, so it goes first
+    this.stereoControl.setState(look.stereo);
+    this.stereoEyeTransformControl.setState(look.stereoEyeTransforms);
+    this.stereoAlignControl.setMode(look.stereoAlignMode);
+    this.ghostFrameControl.setState(look.ghostFrames);
+    this.compareControl.setDifferenceMatteGain(look.differenceMatte.gain);
+    this.compareControl.setDifferenceMatteHeatmap(look.differenceMatte.heatmap);
+    this.compareControl.setDifferenceMatteEnabled(look.differenceMatte.enabled);
+    this.compareControl.setOnionOpacity(look.blendMode.onionOpacity);
+    this.compareControl.setFlickerRate(look.blendMode.flickerRate);
+    this.compareControl.setBlendRatio(look.blendMode.blendRatio);
+    this.compareControl.setBlendMode(look.blendMode.mode);
+    this.deinterlaceControl.setParams(look.deinterlace);
+    this.filmEmulationControl.setParams(look.filmEmulation);
+    this.perspectiveCorrectionControl.setParams(look.perspective);
+    this.stabilizationControl.setParams(look.stabilization);
+    this.cropControl.setUncropState(look.uncrop);
   }
 
   /**

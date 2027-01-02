@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createLookSetters } from '../test/lookSetters';
 import { AppPersistenceManager, type PersistenceManagerContext } from './AppPersistenceManager';
 import { SessionSerializer } from './core/session/SessionSerializer';
 
@@ -78,6 +79,7 @@ function createMockContext(overrides: Partial<PersistenceManagerContext> = {}): 
       getLUTIntensity: () => 1.0,
       getPARState: () => ({ enabled: false, par: 1.0, preset: 'square' }),
       getBackgroundPatternState: () => ({ pattern: 'black', checkerSize: 'medium' }),
+      ...createLookSetters(),
       getToneMappingState: () => ({ enabled: false, operator: 'off' }),
       getGhostFrameState: () => ({ enabled: false }),
       getStereoState: () => ({ mode: 'off' }),
