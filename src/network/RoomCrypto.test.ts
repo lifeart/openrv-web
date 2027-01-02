@@ -153,7 +153,9 @@ describe('end-to-end encrypted room traffic', () => {
 
     host.manager.sendFrameSync(42);
     await vi.waitFor(() => expect(host.sent.length).toBe(1));
-    expect(JSON.stringify(host.sent[0])).not.toContain('42,');
+    // Only the payload: the message also holds a timestamp, which can end in any digits
+    const payload = JSON.stringify(host.sent[0]!.payload);
+    expect(payload).not.toContain('currentFrame');
     expect((host.sent[0]!.payload as { e2e?: number }).e2e).toBe(1);
 
     deliver(guest.manager, { ...host.sent[0]!, roomId: 'room-1' });
