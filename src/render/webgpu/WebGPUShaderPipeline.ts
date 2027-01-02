@@ -255,6 +255,11 @@ export class WebGPUShaderPipeline {
     return this.stateUploader.getOutputEncoding();
   }
 
+  /** Set the output size in pixels — the same contract as the GLSL `u_resolution`. */
+  setResolution(width: number, height: number): void {
+    this.stateUploader.setResolution(width, height);
+  }
+
   /** Set the outputMode value for the global UBO. */
   setGlobalOutputMode(mode: number): void {
     this._outputMode = mode;

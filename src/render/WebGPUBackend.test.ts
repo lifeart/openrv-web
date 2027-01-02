@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { WebGPUShaderPipeline } from './webgpu/WebGPUShaderPipeline';
 import { WebGPUBackend } from './WebGPUBackend';
 import { DEFAULT_COLOR_ADJUSTMENTS } from '../ui/components/ColorControls';
 import { DEFAULT_TONE_MAPPING_STATE } from '../ui/components/ToneMappingControl';
@@ -488,6 +489,18 @@ describe('WebGPUBackend', () => {
       backend.resize(1920, 1080);
       expect(canvas.width).toBe(1920);
       expect(canvas.height).toBe(1080);
+    });
+
+    it('tells the shader stages the output size', () => {
+      setupNavigatorGPU();
+      const setResolution = vi.spyOn(WebGPUShaderPipeline.prototype, 'setResolution');
+      const backend = new WebGPUBackend();
+      const canvas = createWebGPUCanvas();
+      backend.initialize(canvas);
+      expect(setResolution).toHaveBeenLastCalledWith(canvas.width, canvas.height);
+      backend.resize(1920, 1080);
+      expect(setResolution).toHaveBeenLastCalledWith(1920, 1080);
+      setResolution.mockRestore();
     });
   });
 
