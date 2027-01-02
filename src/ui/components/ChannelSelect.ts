@@ -342,7 +342,7 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
 
     this.exrLayerState.selectedLayer = layerName;
     this.updateLayerButtonLabel();
-    this.layerDropdown?.setSelectedValue(layerName ?? 'RGBA');
+    this.layerDropdown?.setSelectedValue(layerName ?? this.defaultLayerName);
 
     this.emit('layerChanged', {
       layer: layerName,
@@ -384,7 +384,7 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
     this.layerDropdown = new DropdownMenu({
       minWidth: '140px',
       onSelect: (value) => {
-        this.setEXRLayer(value === 'RGBA' ? null : value);
+        this.setEXRLayer(value === this.defaultLayerName ? null : value);
       },
       onClose: () => {
         this.updateLayerButtonLabel();
@@ -451,6 +451,11 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
     }
   }
 
+  /** The layer shown when none is selected. The decoder lists it first. */
+  private get defaultLayerName(): string {
+    return this.exrLayerState.availableLayers[0]?.name ?? 'RGBA';
+  }
+
   private updateLayerDropdownItems(): void {
     if (!this.layerDropdown) return;
 
@@ -462,13 +467,13 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
     }));
 
     this.layerDropdown.setItems(items);
-    this.layerDropdown.setSelectedValue(this.exrLayerState.selectedLayer ?? 'RGBA');
+    this.layerDropdown.setSelectedValue(this.exrLayerState.selectedLayer ?? this.defaultLayerName);
   }
 
   private updateLayerButtonLabel(): void {
     if (!this.layerButton) return;
 
-    const layerName = this.exrLayerState.selectedLayer ?? 'RGBA';
+    const layerName = this.exrLayerState.selectedLayer ?? this.defaultLayerName;
     const truncatedName = layerName.length > 10 ? layerName.substring(0, 9) + '...' : layerName;
 
     this.layerButton.innerHTML = `${getIconSvg('layers', 'sm')}<span></span>${getIconSvg('chevron-down', 'sm')}`;
@@ -476,7 +481,7 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
     labelSpan.textContent = truncatedName;
 
     // Update button style based on active state
-    if (this.exrLayerState.selectedLayer && this.exrLayerState.selectedLayer !== 'RGBA') {
+    if (this.exrLayerState.selectedLayer && layerName !== this.defaultLayerName) {
       this.layerButton.style.background = 'rgba(var(--accent-primary-rgb), 0.15)';
       this.layerButton.style.borderColor = 'var(--accent-primary)';
       this.layerButton.style.color = 'var(--accent-primary)';
@@ -493,7 +498,7 @@ export class ChannelSelect extends EventEmitter<ChannelSelectEvents> {
     if (this.layerDropdown.isVisible()) {
       this.layerButton.style.background = 'var(--bg-hover)';
       this.layerButton.style.borderColor = 'var(--border-primary)';
-    } else if (!this.exrLayerState.selectedLayer || this.exrLayerState.selectedLayer === 'RGBA') {
+    } else if ((this.exrLayerState.selectedLayer ?? this.defaultLayerName) === this.defaultLayerName) {
       this.layerButton.style.background = 'transparent';
       this.layerButton.style.borderColor = 'transparent';
       this.layerButton.style.color = 'var(--text-muted)';

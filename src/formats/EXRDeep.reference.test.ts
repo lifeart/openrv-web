@@ -42,6 +42,13 @@ describe('deep EXR vs the OpenEXR library', () => {
     await expectImage('multi_part', 'rgba', { partIndex: 1 });
   });
 
+  it.each([
+    ['Z', 'z'],
+    ['id', 'id'],
+  ] as const)('EXR-DEEPREF-006: layer %s holds the value of the nearest sample', async (layer, expected) => {
+    await expectImage('zips', expected, { layer });
+  });
+
   it('EXR-DEEPREF-005: keeps the lines before the cut in a truncated file', async () => {
     const file = bytes(EXR_DEEP_FILES.zips);
     const whole = await decodeEXR(file.buffer);

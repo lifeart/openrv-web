@@ -157,8 +157,14 @@ export interface EXRDecodeResult {
   header: EXRHeader;
   /** Available layers in this EXR file */
   layers?: EXRLayerInfo[];
-  /** The layer that was decoded (undefined = default RGBA) */
+  /**
+   * The layer that was decoded, as named in `layers` (undefined = the R, G, B, A
+   * channels without a layer name). Set even if no layer was asked for when the
+   * file has no such channels, because then another layer is shown.
+   */
   decodedLayer?: string;
+  /** The image holds data (depth, normals, object IDs...) and not colour. */
+  isData?: boolean;
   /** For multi-part files: info about all available parts */
   parts?: EXRPartInfo[];
   /** For multi-part files: which part index was decoded */
@@ -207,6 +213,8 @@ export interface EXRLayerInfo {
   channels: string[];
   /** Full channel names (e.g., ["diffuse.R", "diffuse.G", "diffuse.B"]) */
   fullChannelNames: string[];
+  /** For multi-part files: the part that holds the layer */
+  partIndex?: number;
 }
 
 /**
@@ -228,11 +236,18 @@ export interface EXRChannelRemapping {
  * Options for decoding EXR files
  */
 export interface EXRDecodeOptions {
-  /** Specific layer to decode (e.g., "diffuse"). If not specified, decodes default RGBA. */
+  /**
+   * Layer to decode, as named in `EXRDecodeResult.layers` (e.g., "diffuse"). If
+   * not specified, decodes the R, G, B, A channels, or the layer that looks most
+   * like the main image when the file has no such channels.
+   */
   layer?: string;
   /** Custom channel remapping configuration */
   channelRemapping?: EXRChannelRemapping;
-  /** For multi-part EXR: index of the part to decode (0-based). Defaults to 0 (first part). */
+  /**
+   * For multi-part EXR: index of the part to decode (0-based). Defaults to the
+   * part that holds `layer`, or to the first part with a colour image.
+   */
   partIndex?: number;
   /**
    * Decode at 1/downscale of the size (rounded up), averaging blocks of pixels.
@@ -616,19 +631,6 @@ function validateHeaderAttributes(
   if (header.channels.length === 0) {
     throw new DecoderError('EXR', `${prefix}EXR file has no channels`);
   }
-
-  // Check that at least some channels are decodable (HALF or FLOAT).
-  // UINT channels are valid per the EXR spec but are skipped during decoding.
-  const decodableChannels = header.channels.filter(
-    (ch) => ch.pixelType === EXRPixelType.HALF || ch.pixelType === EXRPixelType.FLOAT,
-  );
-  if (decodableChannels.length === 0) {
-    const uintNames = header.channels.map((ch) => ch.name).join(', ');
-    throw new DecoderError(
-      'EXR',
-      `${prefix}All channels are UINT pixel type (${uintNames}). Only HALF and FLOAT channels can be decoded.`,
-    );
-  }
 }
 
 /**
@@ -717,7 +719,6 @@ function parseChannels(reader: EXRDataReader, size: number): EXRChannel[] {
 
     // Validate pixel type
     // UINT (type 0), HALF (type 1), and FLOAT (type 2) are the three EXR spec pixel types.
-    // UINT channels are parsed but skipped during decoding (only HALF and FLOAT are decoded).
     if (pixelType !== EXRPixelType.UINT && pixelType !== EXRPixelType.HALF && pixelType !== EXRPixelType.FLOAT) {
       throw new DecoderError('EXR', `Invalid pixel type ${pixelType} for channel '${name}'`);
     }
@@ -1041,7 +1042,7 @@ function createScanlineOutput(header: EXRHeader, outputMapping: Map<string, stri
   const rSrc = outputMapping.get('R');
   if (rSrc && rSrc === outputMapping.get('G') && rSrc === outputMapping.get('B') && /(^|\.)Y$/.test(rSrc)) {
     const prefix = rSrc.slice(0, -1);
-    const names = new Set(header.channels.filter((ch) => ch.pixelType !== EXRPixelType.UINT).map((ch) => ch.name));
+    const names = new Set(header.channels.map((ch) => ch.name));
     if (names.has(prefix + 'RY') && names.has(prefix + 'BY')) {
       const chroma = new Float32Array(width * height * 2);
       addTarget(prefix + 'RY', { buf: chroma, stride: 2, offset: 0 });
@@ -1081,6 +1082,12 @@ function finishScanlineOutput(out: ScanlineOutput): Float32Array {
   return output;
 }
 
+/** Read one sample as a number. UINT values above 2^24 are rounded when stored as float. */
+function readSample(view: DataView, at: number, pixelType: EXRPixelType, half: Float32Array): number {
+  if (pixelType === EXRPixelType.HALF) return half[view.getUint16(at, true)] ?? 0;
+  return pixelType === EXRPixelType.UINT ? view.getUint32(at, true) : view.getFloat32(at, true);
+}
+
 /**
  * Write one decompressed scanline block into the output buffers.
  * Subsampled channels are upsampled with nearest-neighbour replication.
@@ -1101,13 +1108,7 @@ function writeScanlineBlock(unpacked: Uint8Array, header: EXRHeader, ctx: BlockC
       const lineBytes = ch.nx * ch.size;
       const targets = name !== undefined ? out.targets.get(name) : undefined;
 
-      if (
-        targets &&
-        ch.pixelType !== EXRPixelType.UINT &&
-        pos + lineBytes <= unpacked.length &&
-        y >= yMin &&
-        y <= yMax
-      ) {
+      if (targets && pos + lineBytes <= unpacked.length && y >= yMin && y <= yMax) {
         if (ch.size === 2 && ch.xSampling === 1 && ch.ySampling === 1) {
           // Full-resolution half channel (the usual RGB(A) case): one sample per pixel
           const rowBase = (y - yMin) * width;
@@ -1129,7 +1130,7 @@ function writeScanlineBlock(unpacked: Uint8Array, header: EXRHeader, ctx: BlockC
 
         for (let i = 0; i < ch.nx; i++) {
           const off = pos + i * ch.size;
-          const value = ch.size === 2 ? (half[view.getUint16(off, true)] ?? 0) : view.getFloat32(off, true);
+          const value = readSample(view, off, ch.pixelType, half);
           const sx = firstSampleX + i * ch.xSampling;
           const colStart = i === 0 ? xMin : sx;
           const colEnd = Math.min(sx + ch.xSampling - 1, xMax);
@@ -1363,8 +1364,8 @@ function addReducedFloatRow(
 /**
  * Decode a scanline image at 1/factor of its size without building the full
  * image first. Returns null for images that need the full-size path: an uncrop
- * (data window differs from the display window), subsampled or UINT channels,
- * and luminance/chroma.
+ * (data window differs from the display window), subsampled channels, a shown
+ * UINT channel, and luminance/chroma.
  */
 async function decodeScanlineImageReduced(
   reader: EXRDataReader,
@@ -1378,10 +1379,13 @@ async function decodeScanlineImageReduced(
     dataWindow.yMin === displayWindow.yMin &&
     dataWindow.xMax === displayWindow.xMax &&
     dataWindow.yMax === displayWindow.yMax;
-  const plain = channels.every((c) => c.xSampling === 1 && c.ySampling === 1 && c.pixelType !== EXRPixelType.UINT);
+  const mapping = resolveOutputMapping(header, channelMapping);
+  const shown = new Set(mapping.values());
+  const plain = channels.every(
+    (c) => c.xSampling === 1 && c.ySampling === 1 && !(c.pixelType === EXRPixelType.UINT && shown.has(c.name)),
+  );
   if (!sameWindow || !plain) return null;
 
-  const mapping = resolveOutputMapping(header, channelMapping);
   const offsetsByChannel = new Map<string, number[]>();
   for (const [outputCh, sourceCh] of mapping) {
     const offset = OUTPUT_CHANNEL_INDEX[outputCh];
@@ -1448,22 +1452,12 @@ async function decodeScanlineImageReduced(
 }
 
 /**
- * Resolve the output RGBA -> source channel mapping (default RGBA / Y grayscale).
+ * Resolve the output RGBA -> source channel mapping (default: the main image of the file).
  */
 function resolveOutputMapping(header: EXRHeader, channelMapping?: Map<string, string>): Map<string, string> {
   if (channelMapping && channelMapping.size > 0) return channelMapping;
 
-  const names = new Set(header.channels.filter((ch) => ch.pixelType !== EXRPixelType.UINT).map((ch) => ch.name));
-  const outputMapping = new Map<string, string>();
-  if (names.has('R')) outputMapping.set('R', 'R');
-  if (names.has('G')) outputMapping.set('G', 'G');
-  if (names.has('B')) outputMapping.set('B', 'B');
-  if (names.has('A')) outputMapping.set('A', 'A');
-  if (names.has('Y') && !names.has('R')) {
-    outputMapping.set('R', 'Y');
-    outputMapping.set('G', 'Y');
-    outputMapping.set('B', 'Y');
-  }
+  const outputMapping = resolveChannelMapping(header);
   if (outputMapping.size === 0) {
     throw new DecoderError('EXR', 'No supported channels found in EXR file');
   }
@@ -1685,8 +1679,7 @@ async function decodeTile(
       for (const { buf, stride, offset } of out.targets.get(ch.name) ?? []) {
         for (let x = 0; x < tileWidth; x++) {
           const at = pos + x * ch.size;
-          buf[(rowBase + x) * stride + offset] =
-            ch.size === 2 ? (half[view.getUint16(at, true)] ?? 0) : view.getFloat32(at, true);
+          buf[(rowBase + x) * stride + offset] = readSample(view, at, ch.pixelType, half);
         }
       }
       pos += tileWidth * ch.size;
@@ -1860,11 +1853,13 @@ async function decompressDeepData(
  *   C_out = C_front + (1 - A_front) * C_back
  *   A_out = A_front + (1 - A_front) * A_back
  * Without an alpha channel every sample is opaque, so the nearest one is shown.
+ * Data such as depth or object IDs cannot be mixed: it is taken from the nearest sample.
  */
 async function decodeDeepScanlineImage(
   reader: EXRDataReader,
   header: EXRHeader,
   channelMapping: Map<string, string>,
+  isData: boolean,
   part?: { index: number; offsets: bigint[] },
 ): Promise<DecodedPixels> {
   const { xMin, yMin, xMax, yMax } = header.dataWindow;
@@ -1910,7 +1905,7 @@ async function decodeDeepScanlineImage(
       const values = new Map<string, Float32Array>();
       const needed = new Set([...mapping.values(), alphaName, 'Z', 'ZBack']);
       for (const ch of header.channels) {
-        if (needed.has(ch.name) && ch.pixelType !== EXRPixelType.UINT) {
+        if (needed.has(ch.name)) {
           values.set(ch.name, readSampleRow(samples, pos, lineSamples, ch.pixelType));
         }
         pos += lineSamples * pixelTypeSize(ch.pixelType);
@@ -1923,6 +1918,7 @@ async function decodeDeepScanlineImage(
         values.get(alphaName),
         values.get('Z'),
         values.get('ZBack'),
+        isData,
         output.subarray(rowStart, rowStart + width * 4),
       );
     }
@@ -1963,15 +1959,12 @@ async function decodeDeepScanlineImage(
   return { data: output, damage };
 }
 
-/** Read `count` consecutive HALF or FLOAT values. */
+/** Read `count` consecutive values. */
 function readSampleRow(view: DataView, pos: number, count: number, pixelType: EXRPixelType): Float32Array {
   const row = new Float32Array(count);
-  if (pixelType === EXRPixelType.HALF) {
-    const half = getHalfToFloatTable();
-    for (let i = 0; i < count; i++) row[i] = half[view.getUint16(pos + i * 2, true)] ?? 0;
-  } else {
-    for (let i = 0; i < count; i++) row[i] = view.getFloat32(pos + i * 4, true);
-  }
+  const size = pixelTypeSize(pixelType);
+  const half = getHalfToFloatTable();
+  for (let i = 0; i < count; i++) row[i] = readSample(view, pos + i * size, pixelType, half);
   return row;
 }
 
@@ -1982,6 +1975,7 @@ function compositeDeepLine(
   alpha: Float32Array | undefined,
   z: Float32Array | undefined,
   zBack: Float32Array | undefined,
+  isData: boolean,
   out: Float32Array,
 ): void {
   const order: number[] = [];
@@ -2001,7 +1995,11 @@ function compositeDeepLine(
     for (const s of order) {
       if (covered >= 1) break;
       const visible = 1 - covered;
-      for (let c = 0; c < 3; c++) out[at + c] = (out[at + c] ?? 0) + visible * (colors[c]?.[s] ?? 0);
+      if (!isData) {
+        for (let c = 0; c < 3; c++) out[at + c] = (out[at + c] ?? 0) + visible * (colors[c]?.[s] ?? 0);
+      } else if (s === order[0]) {
+        for (let c = 0; c < 3; c++) out[at + c] = colors[c]?.[s] ?? 0;
+      }
       // Clamped: an alpha above 1 would make the next samples negative
       covered += visible * (alpha ? Math.max(0, Math.min(1, alpha[s] ?? 0)) : 1);
     }
@@ -2108,6 +2106,7 @@ async function decodeSinglePart(
       reader,
       header,
       resolveChannelMapping(header, options),
+      describeLayer(header, options).isData,
     );
 
     const uncropped = applyUncrop(rawData, header.dataWindow, header.displayWindow);
@@ -2121,7 +2120,7 @@ async function decodeSinglePart(
       channels: 4,
       header,
       layers,
-      decodedLayer: options?.layer,
+      ...describeLayer(header, options),
       damage,
     };
   }
@@ -2147,7 +2146,7 @@ async function decodeSinglePart(
       channels: 4,
       header,
       layers,
-      decodedLayer: options?.layer,
+      ...describeLayer(header, options),
       damage,
     };
   }
@@ -2164,7 +2163,7 @@ async function decodeSinglePart(
         channels: 4,
         header,
         layers: extractLayerInfo(header.channels),
-        decodedLayer: options?.layer,
+        ...describeLayer(header, options),
         downscale,
       };
     }
@@ -2183,7 +2182,7 @@ async function decodeSinglePart(
     channels: 4,
     header,
     layers,
-    decodedLayer: options?.layer,
+    ...describeLayer(header, options),
     damage,
   };
 }
@@ -2196,8 +2195,16 @@ async function decodeMultiPart(
   partHeaders: EXRHeader[],
   options?: EXRDecodeOptions,
 ): Promise<EXRDecodeResult> {
-  let partIndex = options?.partIndex ?? 0;
-  const explicitPartIndex = options?.partIndex !== undefined;
+  const partLayers = listPartLayers(partHeaders);
+  let partOptions = options;
+  let partIndex = options?.partIndex ?? findMainPart(partHeaders);
+  if (options?.layer && options.partIndex === undefined) {
+    const entry = partLayers.find((layer) => layer.info.name === options.layer);
+    if (entry) {
+      partIndex = entry.info.partIndex;
+      partOptions = { ...options, layer: entry.nameInPart };
+    }
+  }
 
   if (typeof partIndex !== 'number' || !Number.isFinite(partIndex) || !Number.isInteger(partIndex)) {
     throw new DecoderError('EXR', `Invalid part index: ${partIndex}. Must be a non-negative integer.`);
@@ -2208,19 +2215,6 @@ async function decodeMultiPart(
       'EXR',
       `Part index ${partIndex} is out of range. File has ${partHeaders.length} part(s) (indices 0-${partHeaders.length - 1}).`,
     );
-  }
-
-  // If the selected part is a deeptile and no explicit part was requested,
-  // try to find the first non-deeptile part to decode instead.
-  if (
-    !explicitPartIndex &&
-    partHeaders[partIndex]?.type &&
-    UNSUPPORTED_DEEP_DATA_TYPES.includes(partHeaders[partIndex]?.type ?? '')
-  ) {
-    const fallbackIndex = partHeaders.findIndex((ph) => !ph.type || !UNSUPPORTED_DEEP_DATA_TYPES.includes(ph.type));
-    if (fallbackIndex >= 0) {
-      partIndex = fallbackIndex;
-    }
   }
 
   const selectedHeader = partHeaders[partIndex];
@@ -2315,14 +2309,16 @@ async function decodeMultiPart(
   }
 
   // Decode data for the selected part
-  const channelMapping = resolveChannelMapping(selectedHeader, options);
+  const channelMapping = resolveChannelMapping(selectedHeader, partOptions);
+  const shownLayer = resolveLayer(selectedHeader, partOptions);
+  const isData = isDataLayer(selectedHeader.channels, shownLayer);
   const isDeepScanlinePart = selectedHeader.type === 'deepscanline';
 
   let rawData: Float32Array;
   let damage: EXRDamage | undefined;
   if (isDeepScanlinePart) {
     validateDeepCompression(selectedHeader.compression, partLabel);
-    ({ data: rawData, damage } = await decodeDeepScanlineImage(reader, selectedHeader, channelMapping, {
+    ({ data: rawData, damage } = await decodeDeepScanlineImage(reader, selectedHeader, channelMapping, isData, {
       index: partIndex,
       offsets: selectedOffsets,
     }));
@@ -2341,7 +2337,7 @@ async function decodeMultiPart(
   // Apply uncrop: expand data window to display window if they differ
   const uncropped = applyUncrop(rawData, selectedHeader.dataWindow, selectedHeader.displayWindow);
 
-  const layers = extractLayerInfo(selectedHeader.channels);
+  const shownName = partLayers.find((l) => l.info.partIndex === partIndex && l.nameInPart === shownLayer)?.info.name;
 
   return {
     width: uncropped.width,
@@ -2349,8 +2345,9 @@ async function decodeMultiPart(
     data: uncropped.data,
     channels: 4,
     header: selectedHeader,
-    layers,
-    decodedLayer: options?.layer,
+    layers: partLayers.map((layer) => layer.info),
+    decodedLayer: options?.layer ?? shownName,
+    isData,
     parts: partsInfo,
     decodedPartIndex: partIndex,
     damage,
@@ -2450,7 +2447,7 @@ export function exrToIPImage(result: EXRDecodeResult, sourcePath?: string): IPIm
 
   const chroma = result.header.chromaticities;
   // The primaries describe colour channels: normals or motion must keep their values.
-  if (chroma && !isDataLayer(result.header.channels, result.decodedLayer)) {
+  if (chroma && !(result.isData ?? isDataLayer(result.header.channels, result.decodedLayer))) {
     if (metadata.attributes) {
       metadata.attributes.chromaticities = Array.from(chroma);
       const known = identifyChromaticities(chroma);
@@ -2519,7 +2516,7 @@ export function getEXRInfo(buffer: ArrayBuffer): {
       const firstHeader = partHeaders[0];
       if (!firstHeader) return null;
       const dataWindow = firstHeader.dataWindow;
-      const layers = extractLayerInfo(firstHeader.channels);
+      const layers = listPartLayers(partHeaders).map((layer) => layer.info);
 
       const parts: EXRPartInfo[] = partHeaders.map((ph, idx) => ({
         index: idx,
@@ -2572,69 +2569,131 @@ export function getEXRInfo(buffer: ArrayBuffer): {
   }
 }
 
+/** Channels without a layer name that make up the main image. */
+const MAIN_CHANNELS = new Set(['R', 'G', 'B', 'A', 'Y', 'RY', 'BY']);
+
+/** Name of the layer that holds the main channels. */
+const MAIN_LAYER = 'RGBA';
+
+/** Layer names that renderers use for the finished image, as the last part of the name. */
+const MAIN_LAYER_NAMES = /(^|\.)(beauty|rgba|rgb|combined|composite|image|final|main)$/i;
+
+/** Layer that a channel belongs to. */
+function layerOfChannel(channelName: string): string {
+  const dotIndex = channelName.lastIndexOf('.');
+  if (dotIndex > 0) return channelName.substring(0, dotIndex);
+  return MAIN_CHANNELS.has(channelName) ? MAIN_LAYER : channelName;
+}
+
+/** How well a layer stands for the whole file, 0 is best. */
+function mainImageRank(layer: EXRLayerInfo): number {
+  const suffixes = new Set(layer.channels.map((name) => name.toUpperCase()));
+  const isColor = ['R', 'G', 'B', 'RED', 'GREEN', 'BLUE'].some((name) => suffixes.has(name));
+  const isLuminance = suffixes.has('Y') && !suffixes.has('X') && !suffixes.has('Z');
+  if (layer.name === MAIN_LAYER && (isColor || isLuminance)) return 0;
+  if (/crypto/i.test(layer.name)) return 5; // object IDs stored in R, G, B, A
+  if (isColor) return MAIN_LAYER_NAMES.test(layer.name) ? 1 : 2;
+  if (isLuminance) return 3;
+  return layer.name === MAIN_LAYER ? 4 : 5;
+}
+
 /**
  * Extract layer information from EXR channels
  *
  * EXR files can have layered channels in the format "layer.channel"
  * e.g., "diffuse.R", "diffuse.G", "diffuse.B", "specular.R", etc.
  *
- * Channels without a dot are considered part of the default layer
+ * R, G, B, A and luminance/chroma channels without a layer name are the "RGBA"
+ * layer. Any other channel without a layer name (Z, an object ID...) is a layer
+ * of its own, because it cannot be shown together with the colours.
+ *
+ * The first layer is the one that is shown when none is asked for. The others
+ * follow in alphabetical order.
  */
 export function extractLayerInfo(channels: EXRChannel[]): EXRLayerInfo[] {
   const layerMap = new Map<string, EXRLayerInfo>();
 
-  for (const channel of channels) {
-    const dotIndex = channel.name.lastIndexOf('.');
-
-    let layerName: string;
-    let channelName: string;
-
-    if (dotIndex > 0) {
-      // Has layer prefix (e.g., "diffuse.R")
-      layerName = channel.name.substring(0, dotIndex);
-      channelName = channel.name.substring(dotIndex + 1);
-    } else {
-      // No layer prefix - this is the default/RGBA layer
-      layerName = 'RGBA';
-      channelName = channel.name;
-    }
-
+  for (const { name } of channels) {
+    const layerName = layerOfChannel(name);
     let layerInfo = layerMap.get(layerName);
     if (!layerInfo) {
-      layerInfo = {
-        name: layerName,
-        channels: [],
-        fullChannelNames: [],
-      };
+      layerInfo = { name: layerName, channels: [], fullChannelNames: [] };
       layerMap.set(layerName, layerInfo);
     }
-
-    layerInfo.channels.push(channelName);
-    layerInfo.fullChannelNames.push(channel.name);
+    layerInfo.channels.push(name.substring(name.lastIndexOf('.') + 1));
+    layerInfo.fullChannelNames.push(name);
   }
 
-  // Sort layers alphabetically, but put RGBA first
-  const sortedLayers = Array.from(layerMap.values()).sort((a, b) => {
-    if (a.name === 'RGBA') return -1;
-    if (b.name === 'RGBA') return 1;
-    return a.name.localeCompare(b.name);
-  });
+  const layers = Array.from(layerMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+  const best = layers.reduce<EXRLayerInfo | undefined>(
+    (found, layer) => (!found || mainImageRank(layer) < mainImageRank(found) ? layer : found),
+    undefined,
+  );
+  return best ? [best, ...layers.filter((layer) => layer !== best)] : layers;
+}
 
-  return sortedLayers;
+/** A layer of a multi-part file, with its name inside its part. */
+interface PartLayer {
+  info: EXRLayerInfo & { partIndex: number };
+  nameInPart: string;
+}
+
+function isDecodablePart(header: EXRHeader): boolean {
+  return !header.type || !UNSUPPORTED_DEEP_DATA_TYPES.includes(header.type);
+}
+
+/** The part that is shown when none is asked for: the first one with a colour image. */
+function findMainPart(partHeaders: EXRHeader[]): number {
+  const decodable = partHeaders.flatMap((header, index) => (isDecodablePart(header) ? [index] : []));
+  const withImage = decodable.find((index) => {
+    const main = extractLayerInfo(partHeaders[index]?.channels ?? [])[0];
+    return main !== undefined && mainImageRank(main) <= 3;
+  });
+  return withImage ?? decodable[0] ?? 0;
+}
+
+/**
+ * List the layers of all parts, the main part first. They are named after the
+ * part, with the layer name added where the part holds several.
+ */
+function listPartLayers(partHeaders: EXRHeader[]): PartLayer[] {
+  const mainPart = findMainPart(partHeaders);
+  const result: PartLayer[] = [];
+  const used = new Set<string>();
+
+  const order = [mainPart, ...partHeaders.keys()].filter((part, i) => i === 0 || part !== mainPart);
+  for (const partIndex of order) {
+    const header = partHeaders[partIndex];
+    if (!header || !isDecodablePart(header)) continue;
+    const partName = header.name || `part ${partIndex}`;
+    const layers = extractLayerInfo(header.channels);
+    for (const layer of layers) {
+      let name = layer.name;
+      if (name !== partName && !name.startsWith(partName + '.')) {
+        name = name === MAIN_LAYER || layers.length === 1 ? partName : `${partName}.${name}`;
+      }
+      if (used.has(name)) name = `${name} (part ${partIndex})`;
+      used.add(name);
+      result.push({ info: { ...layer, name, partIndex }, nameInPart: layer.name });
+    }
+  }
+  return result;
 }
 
 /**
  * Get channels for a specific layer
  */
 export function getChannelsForLayer(allChannels: EXRChannel[], layerName: string): EXRChannel[] {
-  if (layerName === 'RGBA') {
-    // Return channels without a dot prefix (default layer)
-    return allChannels.filter((ch) => !ch.name.includes('.'));
+  const channels = allChannels.filter((ch) => layerOfChannel(ch.name) === layerName);
+  if (layerName === MAIN_LAYER) {
+    // A file can have both "R" and "RGBA.R"
+    const main = channels.filter((ch) => !ch.name.includes('.'));
+    return main.length > 0 ? main : channels;
   }
+  if (channels.length > 0) return channels;
 
-  // Return channels that match the layer prefix
-  const prefix = layerName + '.';
-  return allChannels.filter((ch) => ch.name.startsWith(prefix));
+  // The name of a group of layers: all channels below it
+  return allChannels.filter((ch) => ch.name.startsWith(layerName + '.'));
 }
 
 /** Order of the components of a vector layer (normals, positions, motion, UVs). */
@@ -2694,8 +2753,30 @@ function mapLayerChannels(names: string[]): { channels: Map<string, string>; isD
       }
     }
   }
-  if (a !== undefined) channels.set('A', a);
+  if (a !== undefined) {
+    // A matte on its own is the picture, not the transparency of an empty one
+    if (channels.size === 0) setGrey(a);
+    else channels.set('A', a);
+  }
   return { channels, isData };
+}
+
+/** The layer that `options` asks for, or the main one. Undefined when the channels are chosen one by one. */
+function resolveLayer(header: EXRHeader, options?: EXRDecodeOptions): string | undefined {
+  if (options?.channelRemapping && !options.layer) return undefined;
+  const layers = extractLayerInfo(header.channels);
+  const asked = options?.layer;
+  if (asked && (asked !== MAIN_LAYER || layers.some((layer) => layer.name === asked))) return asked;
+  return layers[0]?.name;
+}
+
+/** How `options` name the decoded layer in the result (`decodedLayer`, `isData`). */
+function describeLayer(header: EXRHeader, options?: EXRDecodeOptions): { decodedLayer?: string; isData: boolean } {
+  const layer = resolveLayer(header, options);
+  return {
+    decodedLayer: options?.layer ?? (layer === MAIN_LAYER ? undefined : layer),
+    isData: isDataLayer(header.channels, layer),
+  };
 }
 
 /**
@@ -2703,11 +2784,8 @@ function mapLayerChannels(names: string[]): { channels: Map<string, string>; isD
  * by its channel names. Data must not go through a colour primaries conversion.
  */
 export function isDataLayer(channels: EXRChannel[], layerName: string | undefined): boolean {
-  if (!layerName || layerName === 'RGBA') return false;
-  const names = getChannelsForLayer(channels, layerName)
-    .filter((ch) => ch.pixelType !== EXRPixelType.UINT)
-    .map((ch) => ch.name);
-  return mapLayerChannels(names).isData;
+  if (!layerName || layerName === MAIN_LAYER) return false;
+  return mapLayerChannels(getChannelsForLayer(channels, layerName).map((ch) => ch.name)).isData;
 }
 
 /**
@@ -2715,53 +2793,25 @@ export function isDataLayer(channels: EXRChannel[], layerName: string | undefine
  * Returns a mapping of output channel (R/G/B/A) to input channel name
  */
 export function resolveChannelMapping(header: EXRHeader, options?: EXRDecodeOptions): Map<string, string> {
-  const mapping = new Map<string, string>();
-  const channelMap = new Map<string, EXRChannel>();
-
-  // Build channel lookup, excluding UINT channels (not decodable)
-  for (const ch of header.channels) {
-    if (ch.pixelType === EXRPixelType.UINT) continue;
-    channelMap.set(ch.name, ch);
-  }
-
   if (options?.channelRemapping) {
     // Custom channel remapping
+    const mapping = new Map<string, string>();
+    const names = new Set(header.channels.map((ch) => ch.name));
     const remap = options.channelRemapping;
-    if (remap.red && channelMap.has(remap.red)) mapping.set('R', remap.red);
-    if (remap.green && channelMap.has(remap.green)) mapping.set('G', remap.green);
-    if (remap.blue && channelMap.has(remap.blue)) mapping.set('B', remap.blue);
-    if (remap.alpha && channelMap.has(remap.alpha)) mapping.set('A', remap.alpha);
-  } else if (options?.layer && options.layer !== 'RGBA') {
-    // Layer selection - map layer.R -> R, layer.G -> G, etc.
-    const prefix = options.layer + '.';
-    const layerChannels = header.channels.filter(
-      (ch) => ch.name.startsWith(prefix) && ch.pixelType !== EXRPixelType.UINT,
-    );
-
-    for (const [output, name] of mapLayerChannels(layerChannels.map((ch) => ch.name)).channels) {
-      mapping.set(output, name);
-    }
-    if (mapping.size === 0) {
-      // Never fall back to the default RGBA channels: that would show the
-      // beauty pass under the name of the requested layer.
-      throw new DecoderError(
-        'EXR',
-        `Layer '${options.layer}' has no channels that can be displayed (UINT channels are not supported)`,
-      );
-    }
-  } else {
-    // Default RGBA mapping
-    if (channelMap.has('R')) mapping.set('R', 'R');
-    if (channelMap.has('G')) mapping.set('G', 'G');
-    if (channelMap.has('B')) mapping.set('B', 'B');
-    if (channelMap.has('A')) mapping.set('A', 'A');
-    if (channelMap.has('Y') && !channelMap.has('R')) {
-      // Grayscale image
-      mapping.set('R', 'Y');
-      mapping.set('G', 'Y');
-      mapping.set('B', 'Y');
-    }
+    if (remap.red && names.has(remap.red)) mapping.set('R', remap.red);
+    if (remap.green && names.has(remap.green)) mapping.set('G', remap.green);
+    if (remap.blue && names.has(remap.blue)) mapping.set('B', remap.blue);
+    if (remap.alpha && names.has(remap.alpha)) mapping.set('A', remap.alpha);
+    return mapping;
   }
 
+  const layer = resolveLayer(header, options);
+  const layerChannels = layer === undefined ? [] : getChannelsForLayer(header.channels, layer);
+  const mapping = mapLayerChannels(layerChannels.map((ch) => ch.name)).channels;
+  if (mapping.size === 0 && options?.layer) {
+    // Never fall back to the main image: that would show the beauty pass
+    // under the name of the requested layer.
+    throw new DecoderError('EXR', `Layer '${options.layer}' has no channels that can be displayed`);
+  }
   return mapping;
 }

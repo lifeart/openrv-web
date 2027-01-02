@@ -50,6 +50,16 @@ def composite(names, with_alpha=True):
     return base64.b64encode(flat.astype(np.float32).tobytes()).decode()
 
 
+def nearest(name):
+    """Data is not mixed: grey value of the nearest sample, with the composited alpha."""
+    flat = np.frombuffer(base64.b64decode(composite([None] * 3)), np.float32).reshape(H, W, 4).copy()
+    for y in range(H):
+        for x in range(W):
+            if counts[y, x]:
+                flat[y, x, :3] = channels[name][y, x][np.argmin(channels['Z'][y, x])]
+    return base64.b64encode(flat.tobytes()).decode()
+
+
 def encode(write):
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, 'deep.exr')
@@ -98,5 +108,6 @@ export const EXR_DEEP_FILES = {{
     f.write('};\n\nexport const EXR_DEEP_EXPECTED = {\n')
     f.write(f"  rgba: '{composite('RGB')}',\n")
     f.write(f"  /** Layer `light`, which has R and G only, with the alpha of the file */\n  light: '{composite(['light.R', 'light.G', None])}',\n")
-    f.write(f"  /** No alpha: the nearest sample hides the others */\n  noAlpha: '{composite('RGB', False)}',\n}};\n")
+    f.write(f"  /** No alpha: the nearest sample hides the others */\n  noAlpha: '{composite('RGB', False)}',\n")
+    f.write(f"  /** Data of the nearest sample */\n  z: '{nearest('Z')}',\n  id: '{nearest('id')}',\n}};\n")
 print(os.path.getsize(OUT) // 1024, 'KB')
