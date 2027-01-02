@@ -646,6 +646,8 @@ test.describe('Crop Controls', () => {
       // Close panel and step to next frame
       await page.keyboard.press('Escape');
       await expect(cropPanel).not.toBeVisible();
+      // Focus is back on the button, which was clicked, so arrows step frames.
+      await expect(cropButton).toBeFocused();
       await page.keyboard.press('ArrowRight');
       await waitForFrame(page, 2);
 
@@ -674,6 +676,8 @@ test.describe('Crop Controls', () => {
       // Close panel and step to next frame
       await page.keyboard.press('Escape');
       await expect(cropPanel).not.toBeVisible();
+      // Focus is back on the button, which was clicked, so arrows step frames.
+      await expect(cropButton).toBeFocused();
       await page.keyboard.press('ArrowRight');
       await waitForFrame(page, 2);
 
