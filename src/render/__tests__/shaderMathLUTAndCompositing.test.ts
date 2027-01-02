@@ -59,7 +59,7 @@ function createIdentityLUT3D(size: number): LUT3D {
   for (let ri = 0; ri < size; ri++) {
     for (let gi = 0; gi < size; gi++) {
       for (let bi = 0; bi < size; bi++) {
-        const idx = (ri * size * size + gi * size + bi) * 3;
+        const idx = (bi * size * size + gi * size + ri) * 3;
         data[idx] = ri / (size - 1);
         data[idx + 1] = gi / (size - 1);
         data[idx + 2] = bi / (size - 1);

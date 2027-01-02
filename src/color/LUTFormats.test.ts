@@ -18,7 +18,7 @@ import { isLUT3D, isLUT1D, applyLUT3D, applyLUT1D } from './LUTLoader';
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 
-/** Generate an identity 3D .3dl with given size (R-fastest order) */
+/** Generate an identity 3D .3dl with given size (B-fastest order) */
 function createIdentity3DL3D(size: number): string {
   const maxOut = 4095; // 12-bit
   const lines: string[] = [];
@@ -28,10 +28,10 @@ function createIdentity3DL3D(size: number): string {
     rangeEntries.push(Math.round((i / (size - 1)) * 1023));
   }
   lines.push(rangeEntries.join(' '));
-  // Data: R varies fastest
-  for (let b = 0; b < size; b++) {
+  // Data: B varies fastest
+  for (let r = 0; r < size; r++) {
     for (let g = 0; g < size; g++) {
-      for (let r = 0; r < size; r++) {
+      for (let b = 0; b < size; b++) {
         const rv = Math.round((r / (size - 1)) * maxOut);
         const gv = Math.round((g / (size - 1)) * maxOut);
         const bv = Math.round((b / (size - 1)) * maxOut);
@@ -198,9 +198,9 @@ function createIdentityNukeExported(size: number): string {
     '# input_max 1.0 1.0 1.0',
     '',
   ];
-  for (let b = 0; b < size; b++) {
+  for (let r = 0; r < size; r++) {
     for (let g = 0; g < size; g++) {
-      for (let r = 0; r < size; r++) {
+      for (let b = 0; b < size; b++) {
         const rv = r / (size - 1);
         const gv = g / (size - 1);
         const bv = b / (size - 1);
@@ -214,9 +214,9 @@ function createIdentityNukeExported(size: number): string {
 /** Generate identity Nuke Vectorfield node format */
 function createIdentityNukeVectorfield(size: number): string {
   const dataLines: string[] = [];
-  for (let b = 0; b < size; b++) {
+  for (let r = 0; r < size; r++) {
     for (let g = 0; g < size; g++) {
-      for (let r = 0; r < size; r++) {
+      for (let b = 0; b < size; b++) {
         const rv = r / (size - 1);
         const gv = g / (size - 1);
         const bv = b / (size - 1);
@@ -240,9 +240,9 @@ ${dataLines.join('\n')}
 function createIdentityMGA(size: number): string {
   const maxOut = 4095;
   const lines: string[] = ['MGA', 'LUT_TYPE 3D', `LUT_SIZE ${size}`, 'LUT_IN_BITDEPTH 10', 'LUT_OUT_BITDEPTH 12'];
-  for (let b = 0; b < size; b++) {
+  for (let r = 0; r < size; r++) {
     for (let g = 0; g < size; g++) {
-      for (let r = 0; r < size; r++) {
+      for (let b = 0; b < size; b++) {
         const rv = Math.round((r / (size - 1)) * maxOut);
         const gv = Math.round((g / (size - 1)) * maxOut);
         const bv = Math.round((b / (size - 1)) * maxOut);
@@ -256,10 +256,10 @@ function createIdentityMGA(size: number): string {
 /** Generate identity RV3DLUT */
 function createIdentityRV3D(size: number): string {
   const lines: string[] = ['RV3DLUT', `size ${size}`, 'domain_min 0.0 0.0 0.0', 'domain_max 1.0 1.0 1.0', 'data:'];
-  // B-fastest order (same as internal format)
-  for (let r = 0; r < size; r++) {
+  // R-fastest order (same as internal format)
+  for (let b = 0; b < size; b++) {
     for (let g = 0; g < size; g++) {
-      for (let b = 0; b < size; b++) {
+      for (let r = 0; r < size; r++) {
         const rv = r / (size - 1);
         const gv = g / (size - 1);
         const bv = b / (size - 1);
@@ -371,7 +371,7 @@ describe('Autodesk .3dl Parser', () => {
     }
   });
 
-  it('L3DL-007: reorders data from R-fastest to B-fastest', () => {
+  it('L3DL-007: an identity LUT in the order of the file stays an identity LUT', () => {
     const content = createIdentity3DL3D(4);
     const lut = parse3DLLUT(content);
 
@@ -404,6 +404,44 @@ describe('Autodesk .3dl Parser', () => {
 
   it('L3DL-010: throws on empty file', () => {
     expect(() => parse3DLLUT('')).toThrow('3DL: Empty file');
+  });
+
+  it('L3DL-014: takes the white point from the bit depth, not from the highest value in the file', () => {
+    // A print film LUT: white comes out at 3900 of 4095
+    const rows = ['0 1023', '40 40 40', '40 40 3900', '40 3900 40', '40 3900 3900'];
+    rows.push('3900 40 40', '3900 40 3900', '3900 3900 40', '3900 3900 3900');
+    const lut = parse3DLLUT(rows.join('\n'));
+
+    expect(Math.max(...lut.data)).toBeCloseTo(3900 / 4095, 5);
+  });
+
+  it.each([
+    [255, 255],
+    [1020, 1023],
+    [2100, 4095],
+    [60000, 65535],
+  ])('L3DL-015: a highest value of %i is read on a scale of %i', (max, scale) => {
+    const lut = parse3DLLUT(['0 1023', '0 0 0', `${max} ${max} ${max}`].join('\n'));
+    expect(lut.data[3]).toBeCloseTo(max / scale, 5);
+  });
+
+  it('L3DL-016: reads a Lustre file with its header and footer', () => {
+    const [range, ...rows] = createIdentity3DL3D(3).split('\n');
+    const content = ['3DMESH', 'Mesh 1 12', range, '', ...rows, '', '#', 'LUT8', 'gamma 1.0'].join('\n');
+    const lut = parse3DLLUT(content);
+
+    expect(lut.size).toBe(3);
+    expect(Math.max(...lut.data)).toBe(1);
+  });
+
+  it('L3DL-017: uses the output depth named in the Mesh line', () => {
+    const rows = Array.from({ length: 8 }, () => '900 900 900');
+    const lut = parse3DLLUT(['3DMESH', 'Mesh 0 12', '0 1023', ...rows].join('\n'));
+    expect(lut.data[0]).toBeCloseTo(900 / 4095, 5);
+  });
+
+  it('L3DL-018: rejects decimal values instead of reading them as 0', () => {
+    expect(() => parse3DLLUT(['0 1023', '0.0 0.0 0.0', '0.5 0.5 0.5'].join('\n'))).toThrow('3DL: Invalid data');
   });
 
   it('L3DL-012: result has correct domain [0,0,0] to [1,1,1]', () => {
@@ -1151,5 +1189,36 @@ describe('RV Channel LUT Parser', () => {
       // Missing 6 entries
     ];
     expect(() => parseRVChannelLUT(lines.join('\n'))).toThrow('Expected 8 data entries, got 2');
+  });
+});
+
+// ─── Axis order ───────────────────────────────────────────────────────
+
+/**
+ * In a LUT3D, and in the 3D texture made from it, the second entry is the
+ * output for pure red. An identity LUT cannot show a mix-up of the axes on gray
+ * input, so each format is checked on the primaries.
+ *
+ * Which axis is the fastest in which file follows OpenColorIO and OpenRV.
+ */
+describe('3D LUT axis order', () => {
+  it.each([
+    ['.csp', 'red', () => parseCSPLUT(createIdentityCSP(2))],
+    ['.itx', 'red', () => parseITXLUT(createIdentityITX(2))],
+    ['.look', 'red', () => parseLookLUT(createIdentityLook(2))],
+    ['Houdini .lut', 'red', () => parseHoudiniLUT(createIdentityHoudini3D(2))],
+    ['RV 3D', 'red', () => parseRV3DLUT(createIdentityRV3D(2))],
+    ['.3dl', 'blue', () => parse3DLLUT(createIdentity3DL3D(2))],
+    ['.mga', 'blue', () => parseMGALUT(createIdentityMGA(2))],
+    ['Nuke Vectorfield', 'blue', () => parseNukeLUT(createIdentityNukeVectorfield(2))],
+    ['Nuke export', 'blue', () => parseNukeLUT(createIdentityNukeExported(2))],
+  ])('LAXIS-001: %s (%s fastest in the file) keeps red, green and blue apart', (_name, _axis, parse) => {
+    const lut = parse();
+    if (!isLUT3D(lut)) throw new Error('Expected 3D LUT');
+
+    expect(Array.from(lut.data.slice(3, 6))).toEqual([1, 0, 0]);
+    expect(Array.from(lut.data.slice(12, 15))).toEqual([0, 0, 1]);
+    expect(applyLUT3D(lut, 1, 0, 0)).toEqual([1, 0, 0]);
+    expect(applyLUT3D(lut, 0, 0, 1)).toEqual([0, 0, 1]);
   });
 });

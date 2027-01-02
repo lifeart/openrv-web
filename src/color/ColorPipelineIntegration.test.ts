@@ -65,9 +65,9 @@ function expectRGBClose(actual: RGB, expected: RGB, precision: number): void {
 function buildIdentityLUT(size = 2): LUT3D {
   const data = new Float32Array(size * size * size * 3);
   let idx = 0;
-  for (let r = 0; r < size; r++) {
+  for (let b = 0; b < size; b++) {
     for (let g = 0; g < size; g++) {
-      for (let b = 0; b < size; b++) {
+      for (let r = 0; r < size; r++) {
         data[idx++] = r / (size - 1);
         data[idx++] = g / (size - 1);
         data[idx++] = b / (size - 1);
@@ -89,9 +89,9 @@ function buildWarmLUT(): LUT3D {
   const size = 3;
   const data = new Float32Array(size * size * size * 3);
   let idx = 0;
-  for (let r = 0; r < size; r++) {
+  for (let b = 0; b < size; b++) {
     for (let g = 0; g < size; g++) {
-      for (let b = 0; b < size; b++) {
+      for (let r = 0; r < size; r++) {
         data[idx++] = Math.min((r / (size - 1)) * 1.1, 1);
         data[idx++] = (g / (size - 1)) * 1.0;
         data[idx++] = (b / (size - 1)) * 0.9;
@@ -529,9 +529,9 @@ describe('LUT Pipeline Integration', () => {
     // Build a .cube file with domain 0-2
     const size = 2;
     const lines = ['TITLE "HDR LUT"', `LUT_3D_SIZE ${size}`, 'DOMAIN_MIN 0.0 0.0 0.0', 'DOMAIN_MAX 2.0 2.0 2.0'];
-    for (let r = 0; r < size; r++) {
+    for (let b = 0; b < size; b++) {
       for (let g = 0; g < size; g++) {
-        for (let b = 0; b < size; b++) {
+        for (let r = 0; r < size; r++) {
           // Identity mapping within the extended domain
           const rVal = (r / (size - 1)) * 2;
           const gVal = (g / (size - 1)) * 2;

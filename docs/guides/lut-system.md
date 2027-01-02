@@ -211,7 +211,7 @@ The `.cube` format is the primary LUT format in OpenRV Web, supported by virtual
 | `DOMAIN_MAX r g b` | Input domain maximum (default 1.0 1.0 1.0) |
 | `# comment` | Comment lines (ignored) |
 
-Data lines contain three space-separated floating-point values (R G B). For 3D LUTs, values are stored in B-fastest order (blue channel varies fastest).
+Data lines contain three space-separated floating-point values (R G B). For 3D LUTs, values are stored in R-fastest order: the red input changes fastest, then green, then blue.
 
 **Parser implementation**: `src/color/LUTLoader.ts` (`parseCubeLUT()`)
 
@@ -219,10 +219,10 @@ Data lines contain three space-separated floating-point values (R G B). For 3D L
 
 The `.3dl` format uses integer output values (10-bit or 12-bit) and supports both 1D and 3D LUTs.
 
-- The first non-comment line is either a single integer (mesh size) or a series of integers (input range).
+- The first line of numbers is either a single integer (mesh size) or a series of integers (input range). The `3DMESH` and `Mesh` lines that Lustre writes before it, and `LUT8` and `gamma` after the data, are accepted.
 - Data lines contain three space-separated integers.
-- The parser auto-detects the output bit depth (4095 for 12-bit, 1023 for 10-bit, 65535 for 16-bit) and normalizes to floating point.
-- 3D data is reordered from R-fastest to B-fastest to match the `.cube` convention.
+- The output bit depth comes from the `Mesh` line or, without one, from the highest value in the file: up to 511 is read as 8-bit, up to 2047 as 10-bit, up to 8191 as 12-bit and above that as 16-bit. Values are divided by the highest code of that depth (255, 1023, 4095, 65535), not by the highest value in the file.
+- 3D data is stored in B-fastest order and is turned into R-fastest order on load.
 
 **Parser implementation**: `src/color/LUTFormats.ts` (`parse3DLLUT()`)
 
@@ -238,6 +238,17 @@ The `.csp` format includes pre-LUT shaper curves for each channel, enabling exte
 The pre-LUT shaper allows the 3D LUT to cover a wider input range by first compressing the input through per-channel curves.
 
 **Parser implementation**: `src/color/LUTFormats.ts` (`parseCSPLUT()`)
+
+### Axis Order
+
+Every `LUT3D` in the code is R-fastest, `data[(b * size * size + g * size + r) * 3]`, because that is also the order of a WebGL 3D texture. Parsers of B-fastest files convert the data with `swapRedBlueAxes()` from `src/color/LUTUtils.ts`.
+
+| Order in the file | Formats |
+|-------------------|---------|
+| R-fastest | `.cube`, `.csp`, `.itx`, `.look`, Houdini `.lut`, RV 3D |
+| B-fastest | `.3dl`, `.mga`, Nuke Vectorfield |
+
+An identity LUT on a gray image looks right with the axes mixed up, so test a new parser with pure red and pure blue.
 
 ### Format Comparison
 

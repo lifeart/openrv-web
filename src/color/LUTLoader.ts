@@ -11,7 +11,8 @@ export interface LUT3D {
   size: number; // Cube dimension (e.g., 33 for 33x33x33)
   domainMin: [number, number, number];
   domainMax: [number, number, number];
-  data: Float32Array; // Flattened RGB data
+  /** RGB triplets, red index fastest: data[(b * size * size + g * size + r) * 3], as in a .cube file and a 3D texture */
+  data: Float32Array;
 }
 
 export interface LUT1D {
@@ -223,8 +224,7 @@ export function applyLUT3D(lut: LUT3D, r: number, g: number, b: number): [number
 
   // Get the 8 corner values for trilinear interpolation
   const getColor = (ri: number, gi: number, bi: number): [number, number, number] => {
-    // .cube files store data in BGR order (B varies fastest)
-    const idx = (ri * size * size + gi * size + bi) * 3;
+    const idx = (bi * size * size + gi * size + ri) * 3;
     return [data[idx]!, data[idx + 1]!, data[idx + 2]!];
   };
 

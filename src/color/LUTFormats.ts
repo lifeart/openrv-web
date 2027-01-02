@@ -6,7 +6,7 @@
  */
 
 import { applyLUT3D, type LUT, type LUT3D, type LUT1D } from './LUTLoader';
-import { reorderRFastestToBFastest, normalizeIntegers } from './LUTUtils';
+import { swapRedBlueAxes, normalizeIntegers } from './LUTUtils';
 
 // ─── Helpers ───────────────────────────────────────────────────────────
 
@@ -33,28 +33,42 @@ function parseInts(line: string): number[] {
 
 // ─── 1. Autodesk .3dl (Lustre / Flame) ────────────────────────────────
 
-export function parse3DLLUT(content: string): LUT {
-  const lines = stripComments(content);
+/**
+ * Highest code value of the integer depth that a .3dl file most likely uses.
+ *
+ * The file does not have to name its depth, and a film LUT rarely reaches the
+ * highest code, so the largest value in the file is not the white point. Each
+ * depth takes files with a maximum from half its range up to twice its range.
+ */
+function likely3DLMaxCode(maxValue: number): number {
+  for (const maxCode of [255, 1023, 4095]) {
+    if (maxValue < (maxCode + 1) * 2) return maxCode;
+  }
+  return 65535;
+}
 
-  if (lines.length === 0) {
+export function parse3DLLUT(content: string): LUT {
+  const allLines = stripComments(content);
+
+  if (allLines.length === 0) {
     throw new Error('3DL: Empty file');
   }
 
-  // First non-comment line is either a size integer or an input range line
+  // Lustre writes "3DMESH", "Mesh <bits of the grid> <output bits>" before the
+  // data and "LUT8", "gamma 1.0" after it.
+  const lines = allLines.filter((line) => /^[-+\d.]/.test(line) && !/^3DMESH$/i.test(line));
+  const meshHeader = allLines.map((line) => line.match(/^Mesh\s+(\d+)\s+(\d+)$/i)).find((match) => match !== null);
+
+  if (lines.length === 0) {
+    throw new Error('3DL: No data found');
+  }
+
+  // First number line is either a size integer or an input range line
   const firstLineValues = parseInts(lines[0]!);
 
-  let headerLineCount: number;
-  let size: number;
-
-  if (firstLineValues.length === 1) {
-    // Single integer -> 3D mesh size
-    size = firstLineValues[0]!;
-    headerLineCount = 1;
-  } else {
-    // Multiple integers -> input range line; size is the count of entries
-    size = firstLineValues.length;
-    headerLineCount = 1;
-  }
+  // Single integer -> 3D mesh size, several -> size is the count of entries
+  let size = firstLineValues.length === 1 ? firstLineValues[0]! : firstLineValues.length;
+  const headerLineCount = 1;
 
   // Parse data lines
   const dataLines = lines.slice(headerLineCount);
@@ -62,21 +76,19 @@ export function parse3DLLUT(content: string): LUT {
 
   for (let i = 0; i < dataLines.length; i++) {
     const vals = parseInts(dataLines[i]!);
-    if (vals.length !== 3) {
+    if (vals.length !== 3 || !/^[-+\d\s]+$/.test(dataLines[i]!)) {
       throw new Error(`3DL: Invalid data at line ${headerLineCount + i + 1}`);
     }
     triplets.push(vals);
   }
 
-  // Detect max output value for normalization
-  let maxOut = 0;
+  let maxValue = 0;
   for (const t of triplets) {
     for (const v of t) {
-      if (v! > maxOut) maxOut = v!;
+      if (v! > maxValue) maxValue = v!;
     }
   }
-  // Common output depths: 4095 (12-bit), 1023 (10-bit), 65535 (16-bit)
-  if (maxOut === 0) maxOut = 1; // avoid division by zero
+  const maxOut = meshHeader ? 2 ** Number(meshHeader[2]) - 1 : likely3DLMaxCode(maxValue);
 
   // Detect 1D vs 3D
   const is1D = triplets.length === size;
@@ -117,8 +129,8 @@ export function parse3DLLUT(content: string): LUT {
     } as LUT1D;
   }
 
-  // 3D LUT - reorder from R-fastest to B-fastest
-  const reordered = reorderRFastestToBFastest(normalizedData, size);
+  // Blue is the fastest axis in the file
+  const reordered = swapRedBlueAxes(normalizedData, size);
 
   return {
     type: '3d',
@@ -282,16 +294,14 @@ export function parseCSPLUT(content: string): LUT {
     throw new Error(`CSP: Expected ${totalEntries} data entries, got ${dataIdx}`);
   }
 
-  // Reorder from R-fastest to B-fastest
-  const reordered = reorderRFastestToBFastest(data, size);
-
+  // Red is the fastest axis in the file, as in LUT3D
   const cube: LUT3D = {
     type: '3d',
     title,
     size,
     domainMin: [0, 0, 0],
     domainMax: [1, 1, 1],
-    data: reordered,
+    data,
   };
   return applyCSPPreLUT(cube, preLUTs);
 }
@@ -384,11 +394,10 @@ function applyCSPPreLUT(cube: LUT3D, preLUTs: CSPPreLUT[]): LUT3D {
   });
   const [sr, sg, sb] = shaped as [Float64Array, Float64Array, Float64Array];
   const data = new Float32Array(size * size * size * 3);
-  // Internal layout: B fastest (index = (r*s² + g*s + b) * 3), as applyLUT3D reads.
   let idx = 0;
-  for (let r = 0; r < size; r++) {
+  for (let b = 0; b < size; b++) {
     for (let g = 0; g < size; g++) {
-      for (let b = 0; b < size; b++) {
+      for (let r = 0; r < size; r++) {
         const out = applyLUT3D(cube, sr[r] ?? 0, sg[g] ?? 0, sb[b] ?? 0);
         data[idx++] = out[0];
         data[idx++] = out[1];
@@ -461,16 +470,14 @@ export function parseITXLUT(content: string): LUT {
     data[i * 3 + 2] = vals[2]!;
   }
 
-  // Reorder from R-fastest to B-fastest
-  const reordered = reorderRFastestToBFastest(data, size);
-
+  // Red is the fastest axis in the file, as in LUT3D
   return {
     type: '3d',
     title: 'Untitled ITX LUT',
     size,
     domainMin,
     domainMax,
-    data: reordered,
+    data,
   } as LUT3D;
 }
 
@@ -541,16 +548,14 @@ export function parseLookLUT(content: string): LUT {
     data[i * 3 + 2] = vals[2]!;
   }
 
-  // Reorder from R-fastest to B-fastest
-  const reordered = reorderRFastestToBFastest(data, size);
-
+  // Red is the fastest axis in the file, as in LUT3D
   return {
     type: '3d',
     title,
     size,
     domainMin,
     domainMax,
-    data: reordered,
+    data,
   } as LUT3D;
 }
 
@@ -660,16 +665,14 @@ export function parseHoudiniLUT(content: string): LUT {
       data[i * 3 + 2] = triplets[i]![2]!;
     }
 
-    // Reorder from R-fastest to B-fastest
-    const reordered = reorderRFastestToBFastest(data, size);
-
+    // Red is the fastest axis in the file, as in LUT3D
     return {
       type: '3d',
       title: 'Untitled Houdini LUT',
       size,
       domainMin,
       domainMax,
-      data: reordered,
+      data,
     } as LUT3D;
   }
 
@@ -723,7 +726,8 @@ function parseNukeVectorfieldNode(content: string): LUT3D {
     data[i * 3 + 2] = vals[2]!;
   }
 
-  const reordered = reorderRFastestToBFastest(data, size);
+  // Blue is the fastest axis in the file
+  const reordered = swapRedBlueAxes(data, size);
 
   return {
     type: '3d',
@@ -797,7 +801,8 @@ function parseNukeExportedFormat(content: string): LUT3D {
     data[i * 3 + 2] = vals[2]!;
   }
 
-  const reordered = reorderRFastestToBFastest(data, size);
+  // Blue is the fastest axis in the file
+  const reordered = swapRedBlueAxes(data, size);
 
   return {
     type: '3d',
@@ -915,7 +920,8 @@ export function parseMGALUT(content: string): LUT {
   }
 
   const normalizedData = normalizeIntegers(data, maxOut);
-  const reordered = reorderRFastestToBFastest(normalizedData, size);
+  // Blue is the fastest axis in the file
+  const reordered = swapRedBlueAxes(normalizedData, size);
 
   return {
     type: '3d',
@@ -1011,7 +1017,7 @@ export function parseRV3DLUT(content: string): LUT3D {
     data[i * 3 + 2] = vals[2]!;
   }
 
-  // No reordering needed - RV3DLUT already uses B-fastest order
+  // Red is the fastest axis in the file, as in LUT3D
   return {
     type: '3d',
     title: 'Untitled RV3D LUT',

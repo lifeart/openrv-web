@@ -14,9 +14,9 @@ import { createSampleCubeLUT } from '../../test/utils';
 function createIdentityLUT3D(size: number): LUT3D {
   const data = new Float32Array(size * size * size * 3);
   let idx = 0;
-  for (let r = 0; r < size; r++) {
+  for (let b = 0; b < size; b++) {
     for (let g = 0; g < size; g++) {
-      for (let b = 0; b < size; b++) {
+      for (let r = 0; r < size; r++) {
         data[idx++] = r / (size - 1);
         data[idx++] = g / (size - 1);
         data[idx++] = b / (size - 1);
@@ -39,9 +39,9 @@ function createIdentityLUT3D(size: number): LUT3D {
 function createGammaLUT3D(size: number, gamma: number): LUT3D {
   const data = new Float32Array(size * size * size * 3);
   let idx = 0;
-  for (let r = 0; r < size; r++) {
+  for (let b = 0; b < size; b++) {
     for (let g = 0; g < size; g++) {
-      for (let b = 0; b < size; b++) {
+      for (let r = 0; r < size; r++) {
         data[idx++] = Math.pow(r / (size - 1), gamma);
         data[idx++] = Math.pow(g / (size - 1), gamma);
         data[idx++] = Math.pow(b / (size - 1), gamma);

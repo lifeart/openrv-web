@@ -5695,3 +5695,21 @@ Also fixed, found by the same end-to-end tests:
 - A LUT or an OCIO transform set while its shader was still compiling was not shown until something else caused a redraw.
 
 **Tests added**: `PTRF-001` to `PTRF-010`, `FM-PTR-003`, `EXPORT-U100`, `EXPORT-U101`, `SER-016`, `SHORTCUT-U120`, `REN-ENC-010`, `RWP-SURF-004`, `VGLR-035`, `LUT-060` to `LUT-062`, `GCHAIN-U024`, `GCHAIN-U025`, `WLUT-020`, `GCHAIN-GPU-001` to `GCHAIN-GPU-003` (on a real GPU), one test each in `buildViewTab.test.ts` and `TransformManager.test.ts`, and about 160 end-to-end tests that had failed for long are repaired. A pull request now runs the end-to-end spec files it changes.
+
+---
+
+## Issue #612: 3D LUTs in .csp, .itx, .look and Houdini files mixed up red and blue
+
+**Root cause** (`LUTFormats.ts`, `LUTLoader.ts`): two parts of the code disagreed on the order of the values in a 3D LUT. The GPU takes red as the fastest axis, as `.cube` files store it. The parsers and the CPU lookup took blue as the fastest axis and named `.cube` as the reason.
+- `.csp`, `.itx`, `.look` and Houdini `.lut` files have red fastest. The parsers turned that around, so on screen the red input was looked up on the blue axis and the other way round. Gray stayed right, colors did not.
+- The CPU lookup (`applyLUT3D`, `applyLUT3DTetrahedral`) read `.cube` files with the axes mixed up. It is used where there is no WebGL2, and for `.csp` files with a curve before the cube.
+- `.3dl`, `.mga` and Nuke Vectorfield files have blue fastest. Here the two mistakes cancelled out.
+
+Also in `.3dl` files:
+- The highest value in the file counted as white. A print film LUT, where white is below the highest code, became too bright. Now the bit depth decides.
+- Files from Lustre, with `3DMESH` and `Mesh` lines, failed to open.
+- Decimal values were read as 0 without an error.
+
+**Fix**: a `LUT3D` always has red as the fastest axis, and only the parsers of files with blue fastest convert the data. The order of each format was checked against the readers of OpenColorIO and OpenRV. `sample/test_lut.cube` was written in the wrong order too: it is a warm tint again.
+
+**Tests added**: `LAXIS-001` for nine formats, `LAXIS-GPU-001` (the same LUT as `.cube`, `.itx`, `.csp` and `.3dl` on a real GPU and on the CPU), `L3DL-014` to `L3DL-018`.

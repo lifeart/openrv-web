@@ -25,7 +25,7 @@ OpenRV Web uses hardware trilinear interpolation for 3D LUT sampling on the GPU 
 | Format | Extension | Type | Description |
 |--------|-----------|------|-------------|
 | Adobe/Resolve Cube | `.cube` | 1D and 3D | Industry standard. Supports `TITLE`, `DOMAIN_MIN`, `DOMAIN_MAX`. |
-| Autodesk 3DL | `.3dl` | 1D and 3D | Lustre/Flame format. Integer values auto-normalized. |
+| Autodesk 3DL | `.3dl` | 1D and 3D | Lustre/Flame format. Integer values, 8 to 16 bits. |
 | Rising Sun CSP | `.csp` | 1D and 3D | CineSpace format with per-channel pre-LUT shapers. |
 | IRIDAS ITX | `.itx` | 3D | IRIDAS SpeedGrade format. |
 | IRIDAS Look | `.look` | 3D | XML-based IRIDAS format. |

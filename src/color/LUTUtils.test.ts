@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  reorderRFastestToBFastest,
+  swapRedBlueAxes,
   normalizeIntegers,
   sanitizeLUTMatrix,
   applyColorMatrix,
@@ -13,7 +13,7 @@ import {
 } from './LUTUtils';
 
 describe('LUTUtils', () => {
-  describe('reorderRFastestToBFastest', () => {
+  describe('swapRedBlueAxes', () => {
     it('LUTU-001: correctly transposes size-2 cube', () => {
       // R-fastest order: iterate b, g, r
       // [r=0,g=0,b=0], [r=1,g=0,b=0], [r=0,g=1,b=0], [r=1,g=1,b=0],
@@ -45,7 +45,7 @@ describe('LUTUtils', () => {
         1, // b=1
       ]);
 
-      const result = reorderRFastestToBFastest(input, 2);
+      const result = swapRedBlueAxes(input, 2);
 
       // B-fastest order: iterate r, g, b
       // [r=0,g=0,b=0], [r=0,g=0,b=1], [r=0,g=1,b=0], [r=0,g=1,b=1],
@@ -69,7 +69,7 @@ describe('LUTUtils', () => {
         }
       }
 
-      const result = reorderRFastestToBFastest(input, size);
+      const result = swapRedBlueAxes(input, size);
 
       // Verify B-fastest order: for each (r, g, b), the entry at
       // index (r * size^2 + g * size + b) should have value (r, g, b)
@@ -100,7 +100,7 @@ describe('LUTUtils', () => {
         }
       }
 
-      const result = reorderRFastestToBFastest(input, size);
+      const result = swapRedBlueAxes(input, size);
 
       // In B-fastest order, entry at (r,g,b) should still map to (r/(N-1), g/(N-1), b/(N-1))
       for (let r = 0; r < size; r++) {
@@ -115,21 +115,21 @@ describe('LUTUtils', () => {
       }
     });
 
-    it('LUTU-004: reordering is deterministic', () => {
+    it('LUTU-004: swapping twice gives the data back', () => {
       const original = new Float32Array([
         0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 0.0,
         0.1, 0.2,
       ]);
 
-      const reordered1 = reorderRFastestToBFastest(original, 2);
-      const reordered2 = reorderRFastestToBFastest(original, 2);
+      const swapped = swapRedBlueAxes(original, 2);
 
-      expect(Array.from(reordered1)).toEqual(Array.from(reordered2));
+      expect(Array.from(swapped)).not.toEqual(Array.from(original));
+      expect(Array.from(swapRedBlueAxes(swapped, 2))).toEqual(Array.from(original));
     });
 
     it('LUTU-005: handles size-1 (single entry, no-op)', () => {
       const input = new Float32Array([0.5, 0.6, 0.7]);
-      const result = reorderRFastestToBFastest(input, 1);
+      const result = swapRedBlueAxes(input, 1);
       expect(result[0]).toBeCloseTo(0.5);
       expect(result[1]).toBeCloseTo(0.6);
       expect(result[2]).toBeCloseTo(0.7);
