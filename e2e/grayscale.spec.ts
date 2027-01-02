@@ -123,13 +123,14 @@ test.describe('Grayscale Toggle', () => {
     expect(activeStyle).toContain('accent');
   });
 
-  test('GRAY-007: Shift+L opens LUT panel (not luminance)', async ({ page }) => {
+  test('GRAY-007: Shift+L opens LUT panel on the Color tab (not luminance)', async ({ page }) => {
     await loadImageFile(page);
 
-    // Shift+L should open the LUT pipeline panel, not toggle luminance
+    // On the Color tab Shift+L opens the LUT pipeline panel; elsewhere it shows luminance
+    await page.click('button[data-tab-id="color"]');
     await page.keyboard.press('Shift+L');
+    await expect(page.locator('[data-testid="lut-pipeline-panel"]')).toBeVisible();
 
-    // Verify channel mode is NOT luminance (Shift+L no longer toggles luminance)
     const state = await getViewerState(page);
     expect(state.channelMode).not.toBe('luminance');
   });

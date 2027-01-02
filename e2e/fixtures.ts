@@ -49,6 +49,8 @@ export interface SessionState {
 
 export interface ViewerState {
   zoom: number;
+  /** Screen pixels per image pixel: 1 is 100% in the zoom menu. */
+  pixelRatio: number;
   panX: number;
   panY: number;
   wipeMode: 'off' | 'horizontal' | 'vertical' | 'quad' | 'splitscreen-h' | 'splitscreen-v';
@@ -993,7 +995,7 @@ export async function getPaintState(page: Page): Promise<PaintState> {
  */
 export async function waitForTestHelper(page: Page): Promise<boolean> {
   try {
-    await page.waitForFunction(() => !!window.__OPENRV_TEST__, { timeout: 5000 });
+    await page.waitForFunction(() => !!window.__OPENRV_TEST__, undefined, { timeout: 5000 });
     return true;
   } catch {
     return false;
@@ -1073,9 +1075,10 @@ export async function loadSecondVideoFile(page: Page): Promise<void> {
   const fileInput = page.locator('input[type="file"]').first();
   await fileInput.setInputFiles(filePath);
 
-  // Wait for media state to confirm load, then first frame decoded
+  // The first source stays current at its frame, so wait for the comparison
+  // that the second source makes available.
   await waitForMediaLoaded(page);
-  await waitForFrame(page, 1);
+  await waitForABCompareAvailable(page, true, 10000);
 }
 
 export async function loadImageFile(page: Page): Promise<void> {
@@ -2367,7 +2370,7 @@ export async function waitForZoomLevel(
   await page.waitForFunction(
     ({ level: l, tolerance: t }) => {
       const state = (window as any).__OPENRV_TEST__?.getViewerState();
-      return state != null && Math.abs(state.zoom - l) <= t;
+      return state != null && Math.abs(state.pixelRatio - l) <= t;
     },
     { level, tolerance },
     { timeout },
@@ -2808,6 +2811,25 @@ export async function openKeyboardShortcutsDialog(page: Page): Promise<void> {
   const shortcutsItem = page.locator('[data-testid="help-menu-help"]');
   await shortcutsItem.click();
   await page.waitForTimeout(200);
+}
+
+/**
+ * Toggle the histogram or the waveform with its key.
+ *
+ * H and W reach the scopes only on the QC tab; on the other tabs they fit the
+ * image to the window. The tab that was open is opened again afterwards.
+ */
+export async function toggleScopeByKey(page: Page, scope: 'histogram' | 'waveform'): Promise<void> {
+  const tab = await page.locator('button[data-tab-id][aria-selected="true"]').getAttribute('data-tab-id');
+  if (tab !== 'qc') {
+    await page.click('button[data-tab-id="qc"]');
+    await waitForTabActive(page, 'qc');
+  }
+  await page.keyboard.press(scope === 'histogram' ? 'h' : 'w');
+  if (tab && tab !== 'qc') {
+    await page.click(`button[data-tab-id="${tab}"]`);
+    await waitForTabActive(page, tab);
+  }
 }
 
 /**

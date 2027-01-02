@@ -651,11 +651,7 @@ test.describe('Playback Edge Cases', () => {
   test.describe('Reverse Speed Limiting', () => {
     test('EDGE-070: reverse playback at 8x is limited to effective 4x', async ({ page }) => {
       // Set speed to 8x
-      for (let i = 0; i < 10; i++) {
-        await page.keyboard.press('l');
-        await page.waitForTimeout(50);
-      }
-      await waitForPlaybackSpeed(page, 8);
+      await setPlaybackSpeed(page, 8);
 
       let state = await getSessionState(page);
       expect(state.playbackSpeed).toBe(8);
@@ -698,11 +694,7 @@ test.describe('Playback Edge Cases', () => {
 
     test('EDGE-071: forward playback at 8x is not limited', async ({ page }) => {
       // Set speed to 8x
-      for (let i = 0; i < 10; i++) {
-        await page.keyboard.press('l');
-        await page.waitForTimeout(50);
-      }
-      await waitForPlaybackSpeed(page, 8);
+      await setPlaybackSpeed(page, 8);
 
       let state = await getSessionState(page);
       expect(state.playbackSpeed).toBe(8);
@@ -757,18 +749,18 @@ test.describe('Playback Edge Cases', () => {
       await expect(speedButton).toHaveText('1x');
 
       // Change to 2x
-      await page.keyboard.press('l');
+      await speedButton.click();
       await expect(speedButton).toHaveText('2x');
 
       // Change to 4x
-      await page.keyboard.press('l');
+      await speedButton.click();
       await expect(speedButton).toHaveText('4x');
 
-      // Decrease back down through presets with J
-      await page.keyboard.press('j');
+      // Shift+click goes back down through the presets
+      await speedButton.click({ modifiers: ['Shift'] });
       await expect(speedButton).toHaveText('2x');
 
-      await page.keyboard.press('j');
+      await speedButton.click({ modifiers: ['Shift'] });
       await expect(speedButton).toHaveText('1x');
     });
   });
@@ -875,8 +867,7 @@ test.describe('Playback Edge Cases', () => {
       const speedButton = page.locator('[data-testid="playback-speed-button"]');
 
       // Set speed to 2x
-      await page.keyboard.press('l');
-      await waitForPlaybackSpeed(page, 2);
+      await setPlaybackSpeed(page, 2);
 
       // Open menu
       await speedButton.click({ button: 'right' });

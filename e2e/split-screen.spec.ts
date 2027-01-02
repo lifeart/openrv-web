@@ -1,3 +1,4 @@
+import path from 'path';
 import { test, expect } from '@playwright/test';
 import {
   loadTwoVideoFiles,
@@ -18,6 +19,8 @@ import {
   waitForMediaLoaded,
   waitForWipeMode,
   waitForTabActive,
+  SAMPLE_VIDEO,
+  SAMPLE_VIDEO2,
 } from './fixtures';
 
 /**
@@ -911,9 +914,9 @@ test.describe('Split Screen A/B Comparison', () => {
       const abIndicator = page.locator('[data-testid="ab-indicator"]');
       await expect(abIndicator).toBeHidden();
 
-      // Verify split screen labels have correct text
-      await expect(splitLabelA).toHaveText('A');
-      await expect(splitLabelB).toHaveText('B');
+      // The labels name the two sources
+      await expect(splitLabelA).toHaveText(path.basename(SAMPLE_VIDEO));
+      await expect(splitLabelB).toHaveText(path.basename(SAMPLE_VIDEO2));
     });
 
     test('SPLIT-E035: A/B indicator remains hidden through playback in split screen mode', async ({ page }) => {

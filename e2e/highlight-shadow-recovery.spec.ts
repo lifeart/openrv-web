@@ -5,6 +5,7 @@ import {
   getColorState,
   captureViewerScreenshot,
   imagesAreDifferent,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -256,7 +257,7 @@ test.describe('Highlight/Shadow Recovery', () => {
       await page.waitForTimeout(200);
 
       // Enable histogram
-      await page.keyboard.press('h');
+      await toggleScopeByKey(page, 'histogram');
       await page.waitForTimeout(200);
 
       const initialHistogram = await captureViewerScreenshot(page);

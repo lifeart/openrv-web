@@ -5,6 +5,7 @@ import {
   getViewerState,
   captureViewerScreenshot,
   imagesAreDifferent,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -43,7 +44,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
   test.describe('Basic Parade Display', () => {
     test('PARADE-001: RGB channels display separately', async ({ page }) => {
       // Open waveform
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       // Verify waveform is visible
@@ -76,7 +77,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-002: horizontal position corresponds to image', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -105,7 +106,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-003: channel colors are correct', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -124,7 +125,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-004: scale shows the 0-100 IRE range', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -147,7 +148,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
   test.describe('Real-time Updates', () => {
     test('PARADE-005: updates in real-time during playback', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -178,7 +179,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-005b: parade updates with color adjustments', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -218,7 +219,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
   test.describe('Mode Switching', () => {
     test('PARADE-010: can switch between luma, rgb, and parade modes', async ({ page }) => {
       // Open waveform
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -244,7 +245,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-011: each mode displays differently', async ({ page }) => {
       // Open waveform
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -280,7 +281,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
   test.describe('Edge Cases', () => {
     test('PARADE-020: parade displays correctly with saturated content', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');
@@ -307,7 +308,7 @@ test.describe('Parade Scope (RGB Parade)', () => {
 
     test('PARADE-021: parade displays correctly with desaturated content', async ({ page }) => {
       // Open waveform and set to parade mode
-      await page.keyboard.press('w');
+      await toggleScopeByKey(page, 'waveform');
       await page.waitForTimeout(300);
 
       const modeButton = page.locator('[data-testid="waveform-mode-button"]');

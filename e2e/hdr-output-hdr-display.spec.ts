@@ -143,6 +143,8 @@ test.describe('Canvas2D HDR blit fallback', () => {
         });
       }
       Object.defineProperty(proto, 'drawingBufferStorage', { configurable: true, value: undefined });
+      // The WebGPU blit goes before the Canvas2D one.
+      delete (Navigator.prototype as { gpu?: unknown }).gpu;
     });
     await page.goto('/');
     await waitForTestHelper(page);

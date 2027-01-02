@@ -6,6 +6,7 @@ import {
   captureViewerScreenshot,
   imagesAreDifferent,
   getColorState,
+  toggleScopeByKey,
 } from './fixtures';
 import path from 'path';
 import fs from 'fs';
@@ -356,7 +357,7 @@ test.describe('Cineon Format Support', () => {
     await loadFile(page, SAMPLE_CINEON);
 
     // Toggle histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
 
     // Wait for histogram to be visible
     await page.waitForFunction(
@@ -379,7 +380,7 @@ test.describe('Cineon Format Support', () => {
     await loadFile(page, SAMPLE_CINEON);
 
     // Toggle waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
 
     await page.waitForFunction(
       () => {
@@ -780,7 +781,7 @@ test.describe('HDR Format Integration', () => {
     await expect(viewer).toBeVisible();
 
     // Can still toggle features
-    await page.keyboard.press('h'); // histogram
+    await toggleScopeByKey(page, 'histogram'); // histogram
 
     await page.waitForFunction(
       () => {

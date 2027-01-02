@@ -678,7 +678,8 @@ export class Renderer implements RendererBackend {
     // or the encoding a readback caller asked for.
     const outputEncoding = this._readbackEncoding ?? outputEncodingForHDRMode(this.hdrOutputMode);
     this.displayShader.setUniformInt('u_outputEncoding', outputEncoding);
-    this._lastOutputEncodingCode = outputEncoding;
+    // A scope readback is not what the viewer shows.
+    if (!this._scopeAnalysis) this._lastOutputEncodingCode = outputEncoding;
     this.displayShader.setUniformInt('u_scopeAnalysis', this._scopeAnalysis ? 1 : 0);
     this.displayShader.setUniformInt('u_displayReferred', 0);
 
@@ -1557,8 +1558,8 @@ export class Renderer implements RendererBackend {
   }
 
   /**
-   * Returns the last `u_outputEncoding` code bound during a render call
-   * (`OUTPUT_ENCODING_*` in RenderConfig).
+   * Returns the last `u_outputEncoding` code bound during a render call other
+   * than a scope readback (`OUTPUT_ENCODING_*` in RenderConfig).
    *
    * @internal Test-only. Not part of the public API.
    */

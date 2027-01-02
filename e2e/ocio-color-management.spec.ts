@@ -150,15 +150,15 @@ test.describe('OCIO Color Management', () => {
       await expect(ocioPanel).toBeVisible();
 
       // Click on the viewer area (outside panel).
-      // The OCIO panel is fixed-positioned near the top-left, so click at
-      // the bottom-right region of the canvas to avoid the panel overlay.
+      // The OCIO panel is fixed-positioned near the top-left and overlays sit in
+      // the corners, so click near the right edge at half height.
       const canvas = page.locator('.viewer-container canvas').first();
       const canvasBox = await canvas.boundingBox();
       expect(canvasBox).not.toBeNull();
       await canvas.click({
         position: {
           x: canvasBox!.width - 20,
-          y: canvasBox!.height - 20,
+          y: canvasBox!.height / 2,
         },
       });
       await expect(ocioPanel).not.toBeVisible();

@@ -72,6 +72,11 @@ async function openLUTPipelinePanel(page: import('@playwright/test').Page): Prom
     await page.keyboard.press('Shift+l');
   }
   await expect(panel).toBeVisible();
+  // The pre-cache stage is folded away under "Advanced"
+  const advanced = page.locator('[data-testid="lut-precache-advanced"]');
+  if (!(await advanced.evaluate((el) => (el as HTMLDetailsElement).open))) {
+    await advanced.locator('summary').click();
+  }
 }
 
 /** Load a LUT into a specific stage */

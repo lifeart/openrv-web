@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { loadVideoFile, waitForTestHelper, captureViewerScreenshot, imagesAreDifferent } from './fixtures';
+import {
+  loadVideoFile,
+  waitForTestHelper,
+  captureViewerScreenshot,
+  imagesAreDifferent,
+  toggleScopeByKey,
+} from './fixtures';
 
 /**
  * Scope Cross-Impact Tests
@@ -18,7 +24,7 @@ test.describe('Scope Cross-Impact: Curves', () => {
 
   test('CROSS-001: histogram updates when curves change', async ({ page }) => {
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(200);
 
     const histogram = page.locator('.histogram-container');
@@ -45,7 +51,7 @@ test.describe('Scope Cross-Impact: Curves', () => {
 
   test('CROSS-002: waveform updates when curves change', async ({ page }) => {
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(200);
 
     const waveform = page.locator('.waveform-container');
@@ -108,7 +114,7 @@ test.describe('Scope Cross-Impact: Color Adjustments', () => {
 
   test('CROSS-010: histogram updates when exposure changes', async ({ page }) => {
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(200);
 
     const histogramCanvas = page.locator('.histogram-container canvas');
@@ -135,7 +141,7 @@ test.describe('Scope Cross-Impact: Color Adjustments', () => {
 
   test('CROSS-011: waveform updates when contrast changes', async ({ page }) => {
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(200);
 
     const waveformCanvas = page.locator('.waveform-container canvas');
@@ -198,7 +204,7 @@ test.describe('Scope Cross-Impact: Channel Isolation', () => {
 
   test('CROSS-020: histogram updates when channel is isolated', async ({ page }) => {
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(200);
 
     const histogramCanvas = page.locator('.histogram-container canvas');
@@ -216,7 +222,7 @@ test.describe('Scope Cross-Impact: Channel Isolation', () => {
 
   test('CROSS-021: waveform updates when channel is isolated', async ({ page }) => {
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(200);
 
     // Cycle waveform to RGB mode so channel isolation is visually distinct.
@@ -251,7 +257,7 @@ test.describe('Scope Cross-Impact: Reset', () => {
 
   test('CROSS-030: histogram returns to original after curves reset', async ({ page }) => {
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(200);
 
     const histogramCanvas = page.locator('.histogram-container canvas');

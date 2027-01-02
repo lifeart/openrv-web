@@ -5675,3 +5675,17 @@ A subsequent review preferred structural enforcement over a runtime warning, on 
 **Tests added**: `EXRLayers.reference.test.ts` with files from the OpenEXR library (`scripts/generate-exr-layer-fixtures.py`), `EXR-DEEPREF-006`, `CH-071b`.
 
 **Verification**: the default picture of all 97 files in openexr-images is unchanged. Every layer of five of them, 27 in all, equals the values the OpenEXR library reads.
+
+---
+
+## Issue #611: Arrow keys moved the focus after a mouse click instead of stepping frames
+
+**Root cause** (`KeyboardManager.ts`, `isKeyboardFocused`): a toolbar button or a tab that was clicked with the mouse should leave `Space` and the arrow keys to playback. The code told a click from keyboard focus by `:focus-visible`. Chrome turns `:focus-visible` on for the focused element as soon as any key goes down, before the page sees the event, so after a click the arrow keys walked along the toolbar and `Space` pressed the button again. The unit tests replaced `:focus-visible` with a fixed answer and did not notice.
+
+**Fix**: `pointerFocus.ts` remembers which element got its focus from a click. Such an element does not count as keyboard-focused until the focus moves.
+
+Also fixed, found by the same end-to-end tests:
+- The Overlays menu showed the info strip and the FPS indicator as off at start although they are on, and its buttons did not tell assistive technology their state (`aria-pressed`).
+- "Import Annotations (JSON)" was hidden in the Export menu until the session had annotations.
+
+**Tests added**: `PTRF-001` to `PTRF-010`, `FM-PTR-003`, `EXPORT-U100`, one test in `buildViewTab.test.ts`, and about 160 end-to-end tests that had failed for long are repaired. A pull request now runs the end-to-end spec files it changes.

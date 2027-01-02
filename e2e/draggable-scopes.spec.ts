@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loadVideoFile, waitForTestHelper } from './fixtures';
+import { loadVideoFile, waitForTestHelper, toggleScopeByKey } from './fixtures';
 
 /**
  * Draggable Scopes Feature Tests
@@ -15,7 +15,7 @@ test.describe('Histogram Dragging', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(100);
   });
 
@@ -138,7 +138,7 @@ test.describe('Waveform Dragging', () => {
     await waitForTestHelper(page);
     await loadVideoFile(page);
     // Show waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await page.waitForTimeout(100);
   });
 
@@ -578,9 +578,9 @@ test.describe('Multiple Scopes Dragging', () => {
 
   test('DRAG-M001: multiple scopes can be shown and dragged independently', async ({ page }) => {
     // Show all three scopes
-    await page.keyboard.press('h'); // Histogram
+    await toggleScopeByKey(page, 'histogram'); // Histogram
     await page.waitForTimeout(100);
-    await page.keyboard.press('w'); // Waveform
+    await toggleScopeByKey(page, 'waveform'); // Waveform
     await page.waitForTimeout(100);
     await page.keyboard.press('y'); // Vectorscope
     await page.waitForTimeout(100);
@@ -628,7 +628,7 @@ test.describe('Multiple Scopes Dragging', () => {
 
   test('DRAG-M002: scope positions persist when switching tabs', async ({ page }) => {
     // Show histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await page.waitForTimeout(100);
 
     const histogram = page.locator('.histogram-container');

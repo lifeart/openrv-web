@@ -28,6 +28,7 @@ import {
   waitForTool,
   waitForRotation,
   waitForCropEnabled,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -206,14 +207,14 @@ test.describe('Color Grading Workflow', () => {
 
     // Step 1: Enable analysis tools
     // Enable histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await waitForHistogramVisible(page, true);
 
     let viewerState = await getViewerState(page);
     expect(viewerState.histogramVisible).toBe(true);
 
     // Enable waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await waitForCondition(
       page,
       `(() => {
@@ -737,11 +738,11 @@ test.describe('Scope Analysis Workflow', () => {
     await loadVideoFile(page);
 
     // Enable histogram
-    await page.keyboard.press('h');
+    await toggleScopeByKey(page, 'histogram');
     await waitForHistogramVisible(page, true);
 
     // Enable waveform
-    await page.keyboard.press('w');
+    await toggleScopeByKey(page, 'waveform');
     await waitForCondition(
       page,
       `(() => {
@@ -1006,8 +1007,8 @@ test.describe('Keyboard-Driven Workflow', () => {
     await page.waitForTimeout(100);
 
     // Scope toggles
-    await page.keyboard.press('h'); // Histogram
-    await page.keyboard.press('h'); // Toggle off
+    await toggleScopeByKey(page, 'histogram'); // Histogram
+    await toggleScopeByKey(page, 'histogram'); // Toggle off
 
     // Mark frame
     await page.keyboard.press('m');

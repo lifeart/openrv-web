@@ -27,7 +27,9 @@ async function loadExrAndWait(page: import('@playwright/test').Page) {
   await fileInput.setInputFiles(filePath);
 
   // Wait for media to actually load
-  await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, { timeout: 10000 });
+  await page.waitForFunction(() => window.__OPENRV_TEST__?.getSessionState()?.hasMedia === true, undefined, {
+    timeout: 10000,
+  });
 }
 
 /**

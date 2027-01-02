@@ -27,7 +27,7 @@ test.describe('Timeline', () => {
 
   test.describe('Timeline Display', () => {
     test('TIMELINE-001: should display timeline at bottom of screen', async ({ page }) => {
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       await expect(timeline).toBeVisible();
     });
 
@@ -70,7 +70,7 @@ test.describe('Timeline', () => {
       const initialFrame = initialState.currentFrame;
 
       // Find timeline and click at 50%
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       const box = await timeline.boundingBox();
       expect(box).not.toBeNull();
 
@@ -83,7 +83,7 @@ test.describe('Timeline', () => {
     });
 
     test('TIMELINE-011: dragging timeline should continuously update currentFrame', async ({ page }) => {
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       const box = await timeline.boundingBox();
 
       if (box) {
@@ -379,7 +379,7 @@ test.describe('Timeline', () => {
       expect(paintState.annotatedFrames.length).toBeGreaterThan(0);
 
       // Timeline should have annotation indicator (visual check)
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       await expect(timeline).toBeVisible();
 
       // Look for annotation marker elements
@@ -392,7 +392,7 @@ test.describe('Timeline', () => {
 
   test.describe('Playhead', () => {
     test('TIMELINE-070: playhead should update position when frame changes', async ({ page }) => {
-      const timeline = page.locator('.timeline, [class*="timeline"]').first();
+      const timeline = page.locator('.timeline-container');
       await expect(timeline).toBeVisible();
 
       // Go to start

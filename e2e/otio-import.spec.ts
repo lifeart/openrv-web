@@ -282,8 +282,8 @@ test.describe('OTIO Import', () => {
       expect(result!.importedCount).toBe(2);
       expect(result!.clipCount).toBe(2);
       expect(result!.clipNames).toEqual(['shot_01', 'shot_02']);
-      // Both clips are 24 frames each = 48 total (gaps don't add to playlist clips)
-      expect(result!.totalDuration).toBe(48);
+      // 24 frames + a gap of 12 + 24 frames
+      expect(result!.totalDuration).toBe(60);
     });
 
     test('OTIO-E008: fromOTIO returns 0 for empty timeline', async ({ page }) => {
@@ -390,7 +390,7 @@ test.describe('OTIO Import', () => {
       await page.waitForTimeout(300);
 
       // Clip should show in/out point info
-      const inOutInfo = page.locator('text=/In:|Out:/');
+      const inOutInfo = page.getByText(/^In: \d+ . Out: \d+$/);
       await expect(inOutInfo).toBeVisible();
     });
 

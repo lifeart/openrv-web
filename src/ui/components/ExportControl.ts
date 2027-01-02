@@ -67,7 +67,7 @@ export class ExportControl extends EventEmitter<ExportControlEvents> {
   private pluginExporterHeader: HTMLElement | null = null;
 
   /** Elements that belong to the annotations export section (header, items, separator) */
-  private annotationSectionElements: HTMLElement[] = [];
+  private annotationExportElements: HTMLElement[] = [];
   /** Current annotation count; controls visibility of the annotation export section */
   private _annotationCount = 0;
 
@@ -206,21 +206,19 @@ export class ExportControl extends EventEmitter<ExportControlEvents> {
 
     this.addSeparator();
 
-    // Annotations export section (conditionally visible based on annotation count)
-    this.annotationSectionElements = [];
+    // Annotations section. Export is shown only when there is something to
+    // export; import is always there, also for a session without annotations.
+    this.annotationExportElements = [];
     this.addSectionHeader('Annotations');
-    this.annotationSectionElements.push(this.dropdown.lastElementChild as HTMLElement);
     this.addMenuItem('download', 'Export Annotations (JSON)', () => this.exportAnnotationsJSON());
-    this.annotationSectionElements.push(this.dropdown.lastElementChild as HTMLElement);
+    this.annotationExportElements.push(this.dropdown.lastElementChild as HTMLElement);
     this.addMenuItem('upload', 'Import Annotations (JSON)', () => this.importAnnotationsJSON());
-    this.annotationSectionElements.push(this.dropdown.lastElementChild as HTMLElement);
     this.addMenuItem('download', 'Export Annotations (PDF)', () => this.exportAnnotationsPDF());
-    this.annotationSectionElements.push(this.dropdown.lastElementChild as HTMLElement);
+    this.annotationExportElements.push(this.dropdown.lastElementChild as HTMLElement);
     this.addSeparator();
-    this.annotationSectionElements.push(this.dropdown.lastElementChild as HTMLElement);
 
-    // Hide annotation section initially (no annotations)
-    this.updateAnnotationSectionVisibility();
+    // No annotations yet
+    this.updateAnnotationExportVisibility();
 
     // Report export section
     this.addSectionHeader('Reports');
@@ -528,13 +526,13 @@ export class ExportControl extends EventEmitter<ExportControlEvents> {
 
   /**
    * Update the annotation count. When the count transitions between zero and
-   * non-zero the annotation export section is shown or hidden accordingly.
+   * non-zero the annotation export items are shown or hidden accordingly.
    */
   setAnnotationCount(count: number): void {
     const prev = this._annotationCount;
     this._annotationCount = count;
     if ((prev === 0) !== (count === 0)) {
-      this.updateAnnotationSectionVisibility();
+      this.updateAnnotationExportVisibility();
     }
   }
 
@@ -543,9 +541,9 @@ export class ExportControl extends EventEmitter<ExportControlEvents> {
     return this._annotationCount;
   }
 
-  private updateAnnotationSectionVisibility(): void {
+  private updateAnnotationExportVisibility(): void {
     const visible = this._annotationCount > 0;
-    for (const el of this.annotationSectionElements) {
+    for (const el of this.annotationExportElements) {
       el.style.display = visible ? '' : 'none';
     }
   }

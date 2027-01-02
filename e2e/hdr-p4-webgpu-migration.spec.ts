@@ -6,6 +6,7 @@ import {
   captureCanvasState,
   getColorState,
   getToneMappingState,
+  toggleScopeByKey,
 } from './fixtures';
 
 /**
@@ -470,9 +471,9 @@ test.describe('Phase 4: WebGPU Migration Path', () => {
     expect(state1).toBeTruthy();
 
     // Force a re-render by toggling a visual setting
-    await page.keyboard.press('h'); // toggle histogram
+    await toggleScopeByKey(page, 'histogram'); // toggle histogram
     await page.waitForTimeout(200);
-    await page.keyboard.press('h'); // toggle back
+    await toggleScopeByKey(page, 'histogram'); // toggle back
     await page.waitForTimeout(200);
 
     // Canvas should still render
