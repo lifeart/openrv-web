@@ -77,6 +77,9 @@
       // NOTE: Visualization operates on display-referred SDR-range values.
       // Super-white (>1.0) and negative values are clamped. For HDR content,
       // enable tone mapping before activating visualization modes.
+      uniform bool u_log2Enabled;     // log2 view
+      uniform vec2 u_log2Range;       // stops shown as black and white, log2(value)
+      uniform bool u_displayReferred; // the source is sRGB-encoded and was not linearized
       uniform bool u_contourEnabled;
       uniform float u_contourLevels;      // 2.0 to 50.0
       uniform bool u_contourDesaturate;   // desaturate non-contour pixels
@@ -1207,6 +1210,27 @@
         return 0.0;
       }
 
+      // Log2 view: every stop takes the same share of the screen range, so deep
+      // shadows and bright HDR values are visible together. Taken from the graded
+      // scene value, before tone mapping and the display stages.
+      vec3 log2View(vec3 scene, float alpha) {
+        vec3 v = max(scene, vec3(0.0));
+        if (u_displayReferred) v = vec3(srgbEOTF(v.r), srgbEOTF(v.g), srgbEOTF(v.b));
+        if (u_channelMode == 1) v = vec3(v.r);
+        else if (u_channelMode == 2) v = vec3(v.g);
+        else if (u_channelMode == 3) v = vec3(v.b);
+        else if (u_channelMode == 4) v = vec3(alpha);
+        else if (u_channelMode == 5) v = vec3(dot(v, LUMA));
+        vec3 stops = log2(max(v, vec3(1e-30)));
+        vec3 level = clamp((stops - u_log2Range.x) / (u_log2Range.y - u_log2Range.x), 0.0, 1.0);
+        // The level is an sRGB code value. Express it in what the surface expects.
+        if (u_outputEncoding == 0 || u_outputEncoding == 2) return level;
+        vec3 light = vec3(srgbEOTF(level.r), srgbEOTF(level.g), srgbEOTF(level.b));
+        if (u_outputEncoding == 3) return linearToPQ(light);
+        if (u_outputEncoding == 4) return linearToHLG(light);
+        return light;
+      }
+
       // Worst value among the source texels under this fragment:
       // 0 = fine, 1 = negative, 2 = infinity, 3 = NaN.
       // NaN and infinity are told apart by their bits: a compiler may assume that
@@ -1892,6 +1916,11 @@
         // Levels above 100 IRE land in the top (clipped) band, negatives in the bottom.
         if (viewAids && u_falseColorEnabled) {
           color.rgb = texture(u_falseColorLUT, vec2(clamp(diagLevel, 0.0, 1.0), 0.5)).rgb;
+        }
+
+        // 11a. Log2 view (luminance visualization - replaces color)
+        if (viewAids && u_log2Enabled) {
+          color.rgb = log2View(sceneColor, color.a);
         }
 
         // 11b. Contour iso-lines (luminance visualization - neighbor edge detection)

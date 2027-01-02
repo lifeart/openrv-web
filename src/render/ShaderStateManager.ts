@@ -485,6 +485,13 @@ export class ShaderStateManager implements ManagerBase, StateAccessor {
     this.dirtyFlags.add(DIRTY_CONTOUR);
   }
 
+  /** Log2 view: the value 2^min is black, 2^max is white. Shares the dirty flag of the contours. */
+  setLog2View(enabled: boolean, min: number, max: number): void {
+    this.state.log2Enabled = enabled;
+    this.state.log2Range = [min, max];
+    this.dirtyFlags.add(DIRTY_CONTOUR);
+  }
+
   disableContour(): void {
     this.state.contourEnabled = false;
     this.dirtyFlags.add(DIRTY_CONTOUR);

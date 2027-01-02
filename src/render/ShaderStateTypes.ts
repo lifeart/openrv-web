@@ -221,6 +221,10 @@ export interface InternalShaderState {
   contourDesaturate: boolean;
   contourLineColor: [number, number, number];
 
+  // Log2 view: log2 of the values shown as black and white
+  log2Enabled: boolean;
+  log2Range: [number, number];
+
   // Automatic color primaries conversion
   inputPrimariesEnabled: boolean;
   inputPrimariesMatrix: Float32Array; // 9 floats, column-major mat3
@@ -365,6 +369,8 @@ export function createDefaultInternalState(): InternalShaderState {
     contourLevels: 10,
     contourDesaturate: true,
     contourLineColor: [1.0, 1.0, 1.0],
+    log2Enabled: false,
+    log2Range: [-10, 4],
     inputPrimariesEnabled: false,
     inputPrimariesMatrix: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
     inputPrimariesInverse: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),

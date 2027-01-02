@@ -782,7 +782,7 @@ export class ViewerGLRenderer {
     // Contour state for GPU processing
     const lumVisState = lumVis.getState();
     const luminanceVisRenderState = {
-      mode: (lumVisMode === 'false-color' ? 'off' : lumVisMode) as 'off' | 'hsv' | 'random-color' | 'contour',
+      mode: (lumVisMode === 'false-color' ? 'off' : lumVisMode) as 'off' | 'hsv' | 'random-color' | 'contour' | 'log2',
       contourLevels: lumVisState.contourLevels,
       contourDesaturate: lumVisState.contourDesaturate,
       contourLineColor: [
@@ -790,6 +790,8 @@ export class ViewerGLRenderer {
         lumVisState.contourLineColor[1] / 255,
         lumVisState.contourLineColor[2] / 255,
       ] as [number, number, number],
+      log2Min: lumVisState.log2Min,
+      log2Max: lumVisState.log2Max,
     };
 
     return {

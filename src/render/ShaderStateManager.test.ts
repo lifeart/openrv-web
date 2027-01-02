@@ -2588,6 +2588,26 @@ describe('ShaderStateManager', () => {
       expect(intCalls['u_contourEnabled']).toBe(1);
     });
 
+    it('SSM-LOG2-001: log2 view sends its range and switches off again', () => {
+      const upload = (luminanceVis: RenderState['luminanceVis']) => {
+        const rs = createDefaultRenderState();
+        rs.luminanceVis = luminanceVis;
+        mgr.applyRenderState(rs);
+        const { uniformCalls, intCalls, mockShader, mockTexCb } = createMockShaderAndTexCb();
+        mgr.applyUniforms(mockShader, mockTexCb);
+        return { enabled: intCalls['u_log2Enabled'], range: uniformCalls['u_log2Range'] };
+      };
+      const contour = {
+        contourLevels: 10,
+        contourDesaturate: true,
+        contourLineColor: [1, 1, 1] as [number, number, number],
+      };
+
+      expect(upload({ mode: 'log2', ...contour, log2Min: -6, log2Max: 3 })).toEqual({ enabled: 1, range: [-6, 3] });
+      expect(upload({ mode: 'log2', ...contour, log2Min: -5, log2Max: 3 })).toEqual({ enabled: 1, range: [-5, 3] });
+      expect(upload(undefined).enabled).toBe(0);
+    });
+
     it('SSM-INV-001: marks for invalid and negative pixels work without the stripes', () => {
       const upload = (marks: { invalidEnabled: boolean; negativeEnabled: boolean }) => {
         const rs = createDefaultRenderState();

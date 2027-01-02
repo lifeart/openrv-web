@@ -153,7 +153,7 @@ A professional web-based image and video review tool inspired by [OpenRV](https:
 - **False Color** -- exposure visualization with ARRI, RED, and custom presets
 - **Zebra Stripes** -- animated diagonal stripes for high (>95% IRE) and low (<5% IRE) exposure warnings
 - **Invalid Pixel Marks** -- NaN, infinity and negative values in float images, in solid colors, in the Zebra menu
-- **Luminance Visualization** -- luminance heatmap display
+- **Luminance Visualization** -- luminance heatmap display, contours, and a log2 view that shows the whole HDR range at once
 - **Gamut Diagram** -- CIE 1931 chromaticity diagram
 - All scopes are WebGL-accelerated
 

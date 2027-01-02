@@ -348,13 +348,15 @@ export interface PresentationState {
 }
 
 export interface LuminanceVisState {
-  mode: 'off' | 'false-color' | 'hsv' | 'random-color' | 'contour';
+  mode: 'off' | 'false-color' | 'hsv' | 'random-color' | 'contour' | 'log2';
   falseColorPreset: 'standard' | 'arri' | 'red' | 'custom';
   randomBandCount: number;
   randomSeed: number;
   contourLevels: number;
   contourDesaturate: boolean;
   contourLineColor: [number, number, number];
+  log2Min: number;
+  log2Max: number;
 }
 
 export interface PlaylistState {
@@ -893,6 +895,8 @@ export async function getLuminanceVisState(page: Page): Promise<LuminanceVisStat
         contourLevels: 10,
         contourDesaturate: true,
         contourLineColor: [255, 255, 255],
+        log2Min: -10,
+        log2Max: 4,
       }
     );
   });

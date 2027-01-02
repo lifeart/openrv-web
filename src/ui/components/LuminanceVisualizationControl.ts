@@ -5,7 +5,12 @@
  * with mode-specific sub-controls (band count, contour levels, etc.)
  */
 
-import { type LuminanceVisualization, type LuminanceVisMode } from './LuminanceVisualization';
+import {
+  findLog2Range,
+  LOG2_VIEW_LIMITS,
+  type LuminanceVisualization,
+  type LuminanceVisMode,
+} from './LuminanceVisualization';
 import { getIconSvg } from './shared/Icons';
 import { applyA11yFocus, createButton } from './shared/Button';
 import { createPanel, type Panel } from './shared/Panel';
@@ -18,7 +23,16 @@ const MODE_LABELS: Record<LuminanceVisMode, string> = {
   hsv: 'HSV',
   'random-color': 'Random Color',
   contour: 'Contour',
+  log2: 'Log2',
 };
+
+/** How long to wait for the pixels of a renderer that answers later, in tries of 50 ms. */
+const SAMPLE_TRIES = 20;
+
+/** "+4.0", "-10.0" */
+function formatStops(stops: number): string {
+  return `${stops < 0 ? '-' : '+'}${Math.abs(stops).toFixed(1)}`;
+}
 
 export class LuminanceVisualizationControl {
   private container: HTMLElement;
@@ -32,9 +46,23 @@ export class LuminanceVisualizationControl {
   private boundHandleReposition: () => void;
   private deregisterDismiss: OutsideClickDeregister | null = null;
   private unsubscribers: (() => void)[] = [];
+  private getPixels: () => Float32Array | Uint8ClampedArray | null;
+  /** A slider is being moved: rebuilding it would end the drag */
+  private isAdjusting = false;
+  /** The log2 range follows the image until the user sets it */
+  private isLog2RangeFitted = false;
+  private sampleTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(luminanceVis: LuminanceVisualization) {
+  /**
+   * @param getPixels - RGBA of the image to fit the log2 range to: linear light as
+   *   floats or 8-bit sRGB codes. Null while there is none yet.
+   */
+  constructor(
+    luminanceVis: LuminanceVisualization,
+    getPixels: () => Float32Array | Uint8ClampedArray | null = () => null,
+  ) {
     this.luminanceVis = luminanceVis;
+    this.getPixels = getPixels;
     this.boundHandleReposition = () => this.positionDropdown();
 
     // Create container
@@ -122,9 +150,38 @@ export class LuminanceVisualizationControl {
     this.unsubscribers.push(
       this.luminanceVis.on('stateChanged', () => {
         this.updateButtonState();
-        this.updateSubControls();
+        if (!this.isAdjusting) this.updateSubControls();
+      }),
+      this.luminanceVis.on('modeChanged', (mode) => {
+        if (mode === 'log2' && !this.isLog2RangeFitted) this.fitLog2Range();
       }),
     );
+  }
+
+  /** Apply a slider value without rebuilding the slider under the pointer. */
+  private adjust(change: () => void): void {
+    this.isAdjusting = true;
+    try {
+      change();
+    } finally {
+      this.isAdjusting = false;
+    }
+  }
+
+  /** Fit the log2 range to the image on screen. */
+  private fitLog2Range(tries = SAMPLE_TRIES): void {
+    if (this.sampleTimer !== null) clearTimeout(this.sampleTimer);
+    this.sampleTimer = null;
+    const pixels = this.getPixels();
+    if (!pixels) {
+      // The worker renderer delivers the pixels a moment after the first request
+      if (tries > 1) this.sampleTimer = setTimeout(() => this.fitLog2Range(tries - 1), 50);
+      return;
+    }
+    const range = findLog2Range(pixels);
+    if (!range) return;
+    this.isLog2RangeFitted = true;
+    this.luminanceVis.setLog2Range(...range);
   }
 
   private createDropdownContent(): void {
@@ -140,7 +197,7 @@ export class LuminanceVisualizationControl {
     this.dropdown.appendChild(modeLabel);
 
     // Mode buttons
-    const modes: LuminanceVisMode[] = ['off', 'false-color', 'hsv', 'random-color', 'contour'];
+    const modes: LuminanceVisMode[] = ['off', 'false-color', 'hsv', 'random-color', 'contour', 'log2'];
     const modeGrid = document.createElement('div');
     modeGrid.style.cssText = `
       display: flex;
@@ -202,6 +259,8 @@ export class LuminanceVisualizationControl {
       this.createRandomControls();
     } else if (mode === 'contour') {
       this.createContourControls();
+    } else if (mode === 'log2') {
+      this.createLog2Controls();
     }
   }
 
@@ -264,7 +323,7 @@ export class LuminanceVisualizationControl {
     bandSlider.addEventListener('input', () => {
       const v = parseInt(bandSlider.value, 10);
       bandLabel.textContent = `${v} bands`;
-      this.luminanceVis.setRandomBandCount(v);
+      this.adjust(() => this.luminanceVis.setRandomBandCount(v));
     });
 
     bandRow.appendChild(bandLabel);
@@ -315,7 +374,7 @@ export class LuminanceVisualizationControl {
     levelSlider.addEventListener('input', () => {
       const v = parseInt(levelSlider.value, 10);
       levelLabel.textContent = `${v} levels`;
-      this.luminanceVis.setContourLevels(v);
+      this.adjust(() => this.luminanceVis.setContourLevels(v));
     });
 
     levelRow.appendChild(levelLabel);
@@ -379,6 +438,67 @@ export class LuminanceVisualizationControl {
     desatRow.appendChild(desatLabel);
     desatRow.appendChild(desatCheckbox);
     this.subControlsContainer.appendChild(desatRow);
+  }
+
+  private createLog2Controls(): void {
+    const rows = (['Black', 'White'] as const).map((name) => {
+      const row = document.createElement('div');
+      row.style.cssText = `
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
+      `;
+
+      const label = document.createElement('span');
+      label.dataset.testid = `log2-${name.toLowerCase()}-label`;
+      label.style.cssText = 'color: var(--text-secondary); font-size: 11px; width: 84px;';
+
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = String(LOG2_VIEW_LIMITS.min);
+      slider.max = String(LOG2_VIEW_LIMITS.max);
+      slider.step = '0.1';
+      slider.dataset.testid = `log2-${name.toLowerCase()}-slider`;
+      slider.setAttribute('aria-label', `Log2 view: value shown as ${name.toLowerCase()}, in stops`);
+      slider.style.cssText = 'flex: 1; height: 4px; cursor: pointer; accent-color: var(--accent-primary);';
+
+      row.append(label, slider);
+      this.subControlsContainer.appendChild(row);
+      return { name, label, slider };
+    });
+
+    const show = () => {
+      const { log2Min, log2Max } = this.luminanceVis.getState();
+      for (const { name, label, slider } of rows) {
+        const stops = name === 'Black' ? log2Min : log2Max;
+        slider.value = String(stops);
+        label.textContent = `${name} ${formatStops(stops)}`;
+      }
+    };
+    show();
+
+    for (const { name, slider } of rows) {
+      slider.addEventListener('input', () => {
+        const stops = parseFloat(slider.value);
+        const { log2Min, log2Max } = this.luminanceVis.getState();
+        this.isLog2RangeFitted = true;
+        this.adjust(() =>
+          name === 'Black'
+            ? this.luminanceVis.setLog2Range(stops, log2Max)
+            : this.luminanceVis.setLog2Range(log2Min, stops),
+        );
+        show();
+      });
+    }
+
+    const fitButton = createButton('Fit to image', () => this.fitLog2Range(), {
+      variant: 'ghost',
+      size: 'xs',
+      title: 'Set the range from the image on screen',
+    });
+    fitButton.dataset.testid = 'log2-fit-btn';
+    this.subControlsContainer.appendChild(fitButton);
   }
 
   private updateButtonState(): void {
@@ -468,6 +588,8 @@ export class LuminanceVisualizationControl {
             text = `Random (${state.randomBandCount})`;
           } else if (state.mode === 'contour') {
             text = `Contour (${state.contourLevels})`;
+          } else if (state.mode === 'log2') {
+            text = `Log2 (${formatStops(state.log2Min)} to ${formatStops(state.log2Max)})`;
           }
           this.badgeElement.textContent = text;
         }
@@ -482,6 +604,8 @@ export class LuminanceVisualizationControl {
   }
 
   dispose(): void {
+    if (this.sampleTimer !== null) clearTimeout(this.sampleTimer);
+    this.sampleTimer = null;
     this.deregisterDismiss?.();
     this.deregisterDismiss = null;
     window.removeEventListener('resize', this.boundHandleReposition);

@@ -165,13 +165,15 @@ export interface TestMutations {
 }
 
 export interface LuminanceVisTestState {
-  mode: 'off' | 'false-color' | 'hsv' | 'random-color' | 'contour';
+  mode: 'off' | 'false-color' | 'hsv' | 'random-color' | 'contour' | 'log2';
   falseColorPreset: 'standard' | 'arri' | 'red' | 'custom';
   randomBandCount: number;
   randomSeed: number;
   contourLevels: number;
   contourDesaturate: boolean;
   contourLineColor: [number, number, number];
+  log2Min: number;
+  log2Max: number;
 }
 
 export interface FullscreenState {
@@ -1195,6 +1197,8 @@ export function exposeForTesting(app: App): void {
         contourLevels: 10,
         contourDesaturate: true,
         contourLineColor: [255, 255, 255],
+        log2Min: -10,
+        log2Max: 4,
       },
       resolveComponent,
     ),

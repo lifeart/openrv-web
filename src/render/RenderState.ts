@@ -33,12 +33,15 @@ export interface DisplayColorConfig {
 }
 
 export interface LuminanceVisRenderState {
-  mode: 'off' | 'hsv' | 'random-color' | 'contour';
+  mode: 'off' | 'hsv' | 'random-color' | 'contour' | 'log2';
   // HSV/Random modes: the 256-entry LUT is passed via falseColor.lut
   // Contour mode:
   contourLevels: number;
   contourDesaturate: boolean;
   contourLineColor: [number, number, number]; // RGB normalized 0-1
+  // Log2 mode: log2 of the values shown as black and white
+  log2Min?: number;
+  log2Max?: number;
 }
 
 export interface RenderState {
