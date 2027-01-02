@@ -172,42 +172,42 @@ const EBU_BARS_100: readonly [number, number, number][] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Macbeth ColorChecker approximation (sRGB linear, 6 columns x 4 rows)
-// Values are approximate linear-light sRGB equivalents of the standard patches.
+// Macbeth ColorChecker (6 columns x 4 rows), sRGB-encoded 8-bit codes as
+// published by X-Rite for the classic chart.
 // ---------------------------------------------------------------------------
 
 const COLOR_CHECKER_PATCHES: readonly [number, number, number][] = [
   // Row 1: Natural colors
-  [0.043, 0.0323, 0.0253], // 1  Dark skin
-  [0.147, 0.11, 0.0805], // 2  Light skin
-  [0.037, 0.062, 0.103], // 3  Blue sky
-  [0.031, 0.046, 0.021], // 4  Foliage
-  [0.064, 0.06, 0.135], // 5  Blue flower
-  [0.032, 0.149, 0.139], // 6  Bluish green
+  [115, 82, 68], // 1 Dark skin
+  [194, 150, 130], // 2 Light skin
+  [98, 122, 157], // 3 Blue sky
+  [87, 108, 67], // 4 Foliage
+  [133, 128, 177], // 5 Blue flower
+  [103, 189, 170], // 6 Bluish green
 
   // Row 2: Miscellaneous colors
-  [0.174, 0.076, 0.006], // 7  Orange
-  [0.018, 0.036, 0.14], // 8  Purplish blue
-  [0.129, 0.029, 0.031], // 9  Moderate red
-  [0.021, 0.013, 0.05], // 10 Purple
-  [0.088, 0.154, 0.013], // 11 Yellow green
-  [0.221, 0.124, 0.008], // 12 Orange yellow
+  [214, 126, 44], // 7 Orange
+  [80, 91, 166], // 8 Purplish blue
+  [193, 90, 99], // 9 Moderate red
+  [94, 60, 108], // 10 Purple
+  [157, 188, 64], // 11 Yellow green
+  [224, 163, 46], // 12 Orange yellow
 
   // Row 3: Primary and secondary colors
-  [0.008, 0.019, 0.121], // 13 Blue
-  [0.016, 0.087, 0.015], // 14 Green
-  [0.094, 0.013, 0.007], // 15 Red
-  [0.258, 0.2, 0.008], // 16 Yellow
-  [0.106, 0.026, 0.092], // 17 Magenta
-  [0.006, 0.078, 0.147], // 18 Cyan
+  [56, 61, 150], // 13 Blue
+  [70, 148, 73], // 14 Green
+  [175, 54, 60], // 15 Red
+  [231, 199, 31], // 16 Yellow
+  [187, 86, 149], // 17 Magenta
+  [8, 133, 161], // 18 Cyan
 
-  // Row 4: Neutral scale (dark to light)
-  [0.031, 0.031, 0.031], // 19 White 9.5
-  [0.09, 0.09, 0.09], // 20 Neutral 8
-  [0.195, 0.195, 0.195], // 21 Neutral 6.5
-  [0.361, 0.361, 0.361], // 22 Neutral 5
-  [0.586, 0.586, 0.586], // 23 Neutral 3.5
-  [0.9, 0.9, 0.9], // 24 White
+  // Row 4: Neutral scale (light to dark)
+  [243, 243, 242], // 19 White 9.5
+  [200, 200, 200], // 20 Neutral 8
+  [160, 160, 160], // 21 Neutral 6.5
+  [122, 122, 121], // 22 Neutral 5
+  [85, 85, 85], // 23 Neutral 3.5
+  [52, 52, 52], // 24 Black 2
 ];
 
 // ---------------------------------------------------------------------------
@@ -269,7 +269,7 @@ export function generateEBUBars(width: number, height: number): PatternResult {
 }
 
 /**
- * Generate a Macbeth ColorChecker approximation (6 columns x 4 rows).
+ * Generate a Macbeth ColorChecker (6 columns x 4 rows).
  * Values are sRGB-encoded (not linear). The shader applies sRGB EOTF to linearize.
  */
 export function generateColorChart(width: number, height: number): PatternResult {
@@ -285,9 +285,9 @@ export function generateColorChart(width: number, height: number): PatternResult
       const patchIndex = row * cols + col;
       const color = COLOR_CHECKER_PATCHES[patchIndex]!;
       const idx = (y * width + x) * 4;
-      data[idx] = color[0];
-      data[idx + 1] = color[1];
-      data[idx + 2] = color[2];
+      data[idx] = color[0] / 255;
+      data[idx + 1] = color[1] / 255;
+      data[idx + 2] = color[2] / 255;
       data[idx + 3] = 1.0;
     }
   }

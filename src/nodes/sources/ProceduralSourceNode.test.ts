@@ -389,10 +389,18 @@ describe('generateColorChart', () => {
     // First patch is in the top-left corner (col 0, row 0)
     // Center of first patch: x = 50, y = 50
     const [r, g, b] = getPixel(result.data, result.width, 50, 50);
-    // Dark skin: approximately [0.043, 0.032, 0.025]
-    expect(r).toBeCloseTo(0.043, 2);
-    expect(g).toBeCloseTo(0.032, 2);
-    expect(b).toBeCloseTo(0.025, 2);
+    expect(r).toBeCloseTo(115 / 255, 4);
+    expect(g).toBeCloseTo(82 / 255, 4);
+    expect(b).toBeCloseTo(68 / 255, 4);
+  });
+
+  it('PROC-032: the neutral row goes from white to black, and its middle gray reflects about 19%', () => {
+    const result = generateColorChart(600, 400);
+    const grays = [0, 1, 2, 3, 4, 5].map((col) => getPixel(result.data, result.width, col * 100 + 50, 350)[1]);
+
+    expect(grays).toEqual([...grays].sort((a, b) => b - a));
+    const middleGray = ((grays[3]! + 0.055) / 1.055) ** 2.4;
+    expect(middleGray).toBeCloseTo(0.19, 1);
   });
 
   it('has 24 distinct patches in 6x4 grid', () => {
