@@ -35,32 +35,22 @@ test.describe('Timeline', () => {
       const state = await getSessionState(page);
       expect(state.currentFrame).toBeGreaterThanOrEqual(1);
 
-      // Frame display should show the same frame
-      const frameText = await page.evaluate(() => {
-        const text = document.body.innerText;
-        const match = text.match(/(\d+)\s*[\/|of]\s*\d+/);
-        return match ? parseInt(match[1] || '0', 10) : null;
-      });
+      // The timeline is drawn on a canvas; its slider role carries the frame
+      const timeline = page.getByRole('slider', { name: 'Timeline' });
+      await expect(timeline).toHaveAttribute('aria-valuenow', String(state.currentFrame));
 
-      if (frameText !== null) {
-        expect(frameText).toBe(state.currentFrame);
-      }
+      await page.keyboard.press('ArrowRight');
+      await expect(timeline).toHaveAttribute('aria-valuenow', String(state.currentFrame + 1));
     });
 
     test('TIMELINE-003: should show total duration matching frameCount', async ({ page }) => {
       const state = await getSessionState(page);
       expect(state.frameCount).toBeGreaterThan(0);
 
-      // Duration display should show the frame count
-      const durationText = await page.evaluate(() => {
-        const text = document.body.innerText;
-        const match = text.match(/\d+\s*[\/|of]\s*(\d+)/);
-        return match ? parseInt(match[1] || '0', 10) : null;
-      });
-
-      if (durationText !== null) {
-        expect(durationText).toBe(state.frameCount);
-      }
+      await expect(page.getByRole('slider', { name: 'Timeline' })).toHaveAttribute(
+        'aria-valuemax',
+        String(state.frameCount),
+      );
     });
   });
 

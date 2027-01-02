@@ -30,10 +30,12 @@ test.describe('Annotation Export', () => {
 
       await clickTab(page, 'annotate');
       await page.keyboard.press('p');
+      await expect.poll(async () => (await getPaintState(page)).currentTool).toBe('pen');
       await drawStroke(page, [
         { x: 100, y: 100 },
         { x: 200, y: 150 },
       ]);
+      await expect.poll(async () => (await getPaintState(page)).annotatedFrames.length).toBeGreaterThan(0);
       await exportButton.click();
 
       await expect(jsonOption).toBeVisible();

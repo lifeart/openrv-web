@@ -370,7 +370,7 @@ test.describe('Dropdown Menu Item Selection', () => {
 
     // Select with Enter
     await page.keyboard.press('Enter');
-    await waitForZoomLevel(page, 0.5, 0.1);
+    await waitForZoomLevel(page, 0.5, 0.01);
 
     // Verify the picture is shown at half size.
     const state = await page.evaluate(() => {
@@ -384,19 +384,15 @@ test.describe('Dropdown Menu Item Selection', () => {
 
   test('DM-E023: selected item is visually highlighted', async ({ page }) => {
     // Set zoom to 100% first
-    await page.evaluate(() => {
-      (window as any).__OPENRV_TEST__?.mutations?.setViewerZoom(1);
-    });
+    const zoomButton = page.locator('[data-testid="zoom-control-button"]');
+    const dropdown = page.locator('[data-testid="zoom-dropdown"]');
+    const option100 = dropdown.locator('button', { hasText: '100%' });
+    await zoomButton.click();
+    await option100.click();
     await waitForZoomLevel(page, 1.0, 0.01);
 
-    // Open zoom dropdown
-    const zoomButton = page.locator('[data-testid="zoom-control-button"]');
+    // Open the menu again
     await zoomButton.click();
-
-    const dropdown = page.locator('[data-testid="zoom-dropdown"]');
-
-    // Find the 100% option
-    const option100 = dropdown.locator('button', { hasText: '100%' });
 
     // It should have a highlighted background style
     const bgColor = await option100.evaluate((el) => {

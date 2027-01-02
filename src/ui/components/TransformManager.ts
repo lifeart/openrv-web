@@ -295,6 +295,7 @@ export class TransformManager implements ManagerBase {
    * Set zoom with a smooth animated transition.
    */
   smoothSetZoom(level: number): void {
+    this.clearFitMode(); // a fitted image cannot be panned
     this.smoothZoomTo(level, 200, 0, 0);
   }
 

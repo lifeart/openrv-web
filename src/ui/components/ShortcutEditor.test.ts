@@ -291,6 +291,19 @@ describe('ShortcutEditor', () => {
       expect(texts).toContain('View');
     });
 
+    it('SHORTCUT-U120: the key button of the action has the focus again after a key is set or reset', () => {
+      const combo = () => container.querySelector('.shortcut-row[data-action="playback.toggle"] .shortcut-combo');
+      (combo() as HTMLButtonElement).click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'F8', shiftKey: true, bubbles: true }));
+
+      expect(combo()!.textContent).toBe('Shift+F8');
+      expect(document.activeElement).toBe(combo());
+
+      (document.activeElement as HTMLElement).blur();
+      (container.querySelector('.shortcut-reset') as HTMLButtonElement).click();
+      expect(document.activeElement).toBe(combo());
+    });
+
     it('SHORTCUT-U003: click enters listening mode', () => {
       const comboBtn = container.querySelector('.shortcut-combo') as HTMLButtonElement;
       comboBtn.click();

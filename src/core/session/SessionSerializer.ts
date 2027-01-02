@@ -938,7 +938,12 @@ export class SessionSerializer {
     migrated.colorWheels = migrated.colorWheels
       ? JSON.parse(JSON.stringify({ ...DEFAULT_COLOR_WHEELS_STATE, ...migrated.colorWheels }))
       : undefined;
-    migrated.cdl = migrated.cdl ?? JSON.parse(JSON.stringify(DEFAULT_CDL));
+    migrated.cdl = {
+      slope: { ...DEFAULT_CDL.slope, ...migrated.cdl?.slope },
+      offset: { ...DEFAULT_CDL.offset, ...migrated.cdl?.offset },
+      power: { ...DEFAULT_CDL.power, ...migrated.cdl?.power },
+      saturation: migrated.cdl?.saturation ?? DEFAULT_CDL.saturation,
+    };
     migrated.filters = { ...DEFAULT_FILTER_SETTINGS, ...migrated.filters };
     migrated.transform = { ...DEFAULT_TRANSFORM, ...migrated.transform };
     migrated.crop = {
@@ -1099,7 +1104,8 @@ export class SessionSerializer {
       throw new Error('Invalid project file: missing playback state');
     }
 
-    return state;
+    // Filled in here as well, because the caller also sets the controls from it
+    return this.migrate(state);
   }
 
   /**
