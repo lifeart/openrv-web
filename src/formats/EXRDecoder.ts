@@ -2578,11 +2578,38 @@ const MAIN_LAYER = 'RGBA';
 /** Layer names that renderers use for the finished image, as the last part of the name. */
 const MAIN_LAYER_NAMES = /(^|\.)(beauty|rgba|rgb|combined|composite|image|final|main)$/i;
 
-/** Layer that a channel belongs to. */
-function layerOfChannel(channelName: string): string {
-  const dotIndex = channelName.lastIndexOf('.');
-  if (dotIndex > 0) return channelName.substring(0, dotIndex);
-  return MAIN_CHANNELS.has(channelName) ? MAIN_LAYER : channelName;
+/** Channels that make a named layer a colour image, and those shown together with them. */
+const COLOR_SUFFIXES = new Set(['R', 'G', 'B', 'RED', 'GREEN', 'BLUE']);
+const COLOR_COMPANIONS = new Set(['A', 'ALPHA', 'Y', 'LUMINANCE', 'RY', 'BY']);
+
+/** Layer part of a "layer.channel" name, empty when there is none. */
+function layerPrefix(channelName: string): string {
+  return channelName.substring(0, Math.max(0, channelName.lastIndexOf('.')));
+}
+
+function channelSuffix(channelName: string): string {
+  return channelName.substring(channelName.lastIndexOf('.') + 1).toUpperCase();
+}
+
+/**
+ * Get the function that tells which layer a channel belongs to. It needs all
+ * channels of the file, because "left.Z" is part of the layer "left" when that
+ * is a vector (X, Y, Z), and a layer of its own next to "left.R", "left.G" and
+ * "left.B": depth or an ID cannot be shown together with the colours.
+ */
+function createLayerLookup(channels: EXRChannel[]): (channelName: string) => string {
+  const colorLayers = new Set<string>();
+  for (const { name } of channels) {
+    const prefix = layerPrefix(name);
+    if (prefix && COLOR_SUFFIXES.has(channelSuffix(name))) colorLayers.add(prefix);
+  }
+  return (channelName) => {
+    const prefix = layerPrefix(channelName);
+    if (!prefix) return MAIN_CHANNELS.has(channelName) ? MAIN_LAYER : channelName;
+    if (!colorLayers.has(prefix)) return prefix;
+    const suffix = channelSuffix(channelName);
+    return COLOR_SUFFIXES.has(suffix) || COLOR_COMPANIONS.has(suffix) ? prefix : channelName;
+  };
 }
 
 /** How well a layer stands for the whole file, 0 is best. */
@@ -2605,13 +2632,15 @@ function mainImageRank(layer: EXRLayerInfo): number {
  *
  * R, G, B, A and luminance/chroma channels without a layer name are the "RGBA"
  * layer. Any other channel without a layer name (Z, an object ID...) is a layer
- * of its own, because it cannot be shown together with the colours.
+ * of its own, because it cannot be shown together with the colours. The same
+ * goes for other channels of a named colour layer ("left.Z" next to "left.R").
  *
  * The first layer is the one that is shown when none is asked for. The others
  * follow in alphabetical order.
  */
 export function extractLayerInfo(channels: EXRChannel[]): EXRLayerInfo[] {
   const layerMap = new Map<string, EXRLayerInfo>();
+  const layerOfChannel = createLayerLookup(channels);
 
   for (const { name } of channels) {
     const layerName = layerOfChannel(name);
@@ -2684,6 +2713,7 @@ function listPartLayers(partHeaders: EXRHeader[]): PartLayer[] {
  * Get channels for a specific layer
  */
 export function getChannelsForLayer(allChannels: EXRChannel[], layerName: string): EXRChannel[] {
+  const layerOfChannel = createLayerLookup(allChannels);
   const channels = allChannels.filter((ch) => layerOfChannel(ch.name) === layerName);
   if (layerName === MAIN_LAYER) {
     // A file can have both "R" and "RGBA.R"
@@ -2713,7 +2743,7 @@ const VECTOR_COMPONENTS = ['X', 'Y', 'Z', 'W', 'U', 'V'];
 function mapLayerChannels(names: string[]): { channels: Map<string, string>; isData: boolean } {
   const channels = new Map<string, string>();
   const bySuffix = new Map<string, string>();
-  for (const name of names) bySuffix.set(name.substring(name.lastIndexOf('.') + 1).toUpperCase(), name);
+  for (const name of names) bySuffix.set(channelSuffix(name), name);
   const find = (...suffixes: string[]): string | undefined => {
     for (const suffix of suffixes) {
       const name = bySuffix.get(suffix);

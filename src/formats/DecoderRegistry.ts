@@ -12,7 +12,7 @@
 
 import type { DPXDecodeOptions } from './DPXDecoder';
 import type { CineonDecodeOptions } from './CineonDecoder';
-import type { EXRDecodeOptions } from './EXRDecoder';
+import type { EXRDecodeOptions, EXRLayerInfo } from './EXRDecoder';
 import type { JP2DecodeOptions } from './JP2Decoder';
 import type { ColorPrimaries } from '../core/image/Image';
 import { isIntegerTIFF } from './TIFFTags';
@@ -75,6 +75,8 @@ export interface DecodeResult {
   colorPrimaries?: ColorPrimaries;
   /** Source chromaticities [Rx, Ry, Gx, Gy, Bx, By, Wx, Wy] without a named value. */
   chromaticities?: number[];
+  /** Layers of an EXR file, the one shown by default first. */
+  layers?: EXRLayerInfo[];
 }
 
 /** Options type for decoders that accept no options */
@@ -515,7 +517,9 @@ const exrDecoder: FormatDecoder<EXRDecodeOptions> = {
         format: 'exr',
         compression: result.header.compression,
       },
-      ...primariesMetadataFromChromaticities(result.header.chromaticities),
+      // The primaries describe colour channels: normals or motion must keep their values
+      ...(result.isData ? {} : primariesMetadataFromChromaticities(result.header.chromaticities)),
+      layers: result.layers,
     };
   },
 };

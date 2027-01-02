@@ -33,12 +33,17 @@ When a multi-layer EXR file is loaded, a layer selection dropdown appears in the
 
 Select a layer from the dropdown to view that render pass. The viewer updates immediately to display the selected layer's data. Single-channel layers (such as depth or alpha) are displayed as grayscale.
 
+The dropdown works for image sequences too: the layers are read from the first frame, and the chosen layer applies to all frames, in playback, in the scopes and in exports. The picture changes as soon as the current frame is decoded. Sequences opened by URL pattern have no layer selection.
+
+If a layer cannot be decoded, a message says why, and the dropdown goes back to the layer that is shown.
+
 The layer selection dropdown only appears for EXR files with more than one layer. Standard RGB/RGBA EXR files display normally without the dropdown.
 
 What counts as a layer:
 
 - `R`, `G`, `B`, `A` and luminance/chroma channels without a layer name form the layer **RGBA**.
 - Any other channel without a layer name, such as `Z` or an object ID, is a layer of its own.
+- The same goes for the other channels of a named color layer: `left.Z` next to `left.R`, `left.G` and `left.B` is listed as **left.Z**. Vector layers such as `N.X`, `N.Y`, `N.Z` stay together.
 - In a multi-part file, the layers of every part are listed. They are named after the part, followed by the layer name when the part holds several (`depth`, `tech.N`, `tech.P`). Deep tiled parts are left out because they cannot be shown.
 
 The first entry is what the viewer shows when a file is opened: RGBA if there is one, otherwise the layer whose name looks like the finished image (`beauty`, `Combined`, `rgba`...), then any colour layer, then whatever the file has. Multi-part files open on the first part with a picture. This is how files with named layers only, like the multilayer files from Blender, and files with just a depth channel open.

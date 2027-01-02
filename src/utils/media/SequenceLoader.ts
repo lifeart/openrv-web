@@ -5,6 +5,7 @@
 
 import { SUPPORTED_IMAGE_EXTENSIONS, isDecoderBackedExtension } from './SupportedMediaFormats';
 import { decoderRegistry } from '../../formats/DecoderRegistry';
+import type { EXRDecodeOptions, EXRLayerInfo } from '../../formats/EXRDecoder';
 import { downsampleFloatImage } from '../../formats/downsampleFloatImage';
 import { IPImage, type ColorPrimaries } from '../../core/image/Image';
 
@@ -18,7 +19,12 @@ export interface DecodedFrameData {
   formatName: string;
   colorPrimaries?: ColorPrimaries;
   chromaticities?: number[];
+  /** Layers of an EXR file, the one shown by default first. */
+  layers?: EXRLayerInfo[];
 }
+
+/** Which channels of an EXR file are decoded (see `setSequenceEXRLayer`). */
+export type EXRLayerSelection = Pick<EXRDecodeOptions, 'layer' | 'channelRemapping'>;
 
 export interface SequenceFrame {
   index: number; // 0-based frame index
@@ -36,6 +42,8 @@ export interface SequenceFrame {
   hdrImage?: IPImage;
   /** The loaded pixels are 1/downscale of the file's size. Unset for full size. */
   downscale?: number;
+  /** Layer to decode from an EXR frame. Unset for the default one. Shared by all frames of a sequence. */
+  exrSelection?: EXRLayerSelection;
 }
 
 export interface SequenceInfo {
@@ -50,6 +58,8 @@ export interface SequenceInfo {
   missingFrames: number[]; // List of missing frame numbers in the sequence
   /** Frames are scene-linear float (EXR, Radiance HDR, float TIFF); display them from `getHDRImageForBitmap`. */
   isHDR?: boolean;
+  /** Layers of an EXR sequence, read from its first frame. */
+  exrLayers?: EXRLayerInfo[];
 }
 
 // Common frame number patterns
@@ -385,6 +395,7 @@ async function loadFrameImageOnce(
   }
 
   const ext = getExtension(frame.file.name);
+  const exrSelection = frame.exrSelection;
 
   try {
     let bitmap: ImageBitmap;
@@ -399,8 +410,8 @@ async function loadFrameImageOnce(
         throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
       }
 
-      const result = await (downscale > 1 && decoderRegistry.detectFormat(buffer) === 'exr'
-        ? decoderRegistry.detectAndDecode(buffer, { downscale })
+      const result = await ((downscale > 1 || exrSelection) && decoderRegistry.detectFormat(buffer) === 'exr'
+        ? decoderRegistry.detectAndDecode(buffer, { ...exrSelection, ...(downscale > 1 ? { downscale } : {}) })
         : decoderRegistry.detectAndDecode(buffer));
       if (!result) {
         throw new Error(`No decoder found for format: ${ext}`);
@@ -420,6 +431,7 @@ async function loadFrameImageOnce(
         formatName: result.formatName,
         ...(result.colorPrimaries ? { colorPrimaries: result.colorPrimaries } : {}),
         ...(result.chromaticities ? { chromaticities: result.chromaticities } : {}),
+        ...(result.layers ? { layers: result.layers } : {}),
       };
       if (downscale > 1 && isSceneLinear(decodedData)) {
         loadedDownscale = downscale;
@@ -451,6 +463,12 @@ async function loadFrameImageOnce(
       throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
     }
 
+    if (frame.exrSelection !== exrSelection) {
+      // Another layer was chosen while this one was decoding.
+      bitmap.close();
+      return loadFrameImage(frame, signal, downscale);
+    }
+
     if (frame.image) {
       // Another load finished meanwhile: keep the sharper pixels.
       if (isFrameSharpEnough(frame, loadedDownscale)) {
@@ -471,6 +489,60 @@ async function loadFrameImageOnce(
     }
     throw new Error(`Failed to load frame: ${frame.file.name} - ${err.message}`);
   }
+}
+
+/** Latest layer change per sequence; an older one that is still decoding gives way to it. */
+const layerChanges = new WeakMap<SequenceFrame[], object>();
+
+/** The layer an EXR sequence shows, or null for the default one. */
+export function getSequenceEXRLayer(frames: SequenceFrame[]): string | null {
+  return frames[0]?.exrSelection?.layer ?? null;
+}
+
+/**
+ * Show another layer of an EXR sequence. The frame at `index` is decoded first,
+ * and the sequence keeps its pictures until that is done: nothing flashes, and a
+ * layer that cannot be decoded leaves everything as it was (the promise rejects).
+ * The other frames are released and come back with the new layer when needed.
+ *
+ * @returns false when that layer is already shown or a newer change took over
+ */
+export async function setSequenceEXRLayer(
+  frames: SequenceFrame[],
+  selection: EXRLayerSelection | undefined,
+  index: number,
+  downscale: number = 1,
+): Promise<boolean> {
+  const shown = frames[Math.min(Math.max(0, index), frames.length - 1)];
+  if (!shown) return false;
+
+  const change = {};
+  layerChanges.set(frames, change);
+  if (JSON.stringify(shown.exrSelection ?? {}) === JSON.stringify(selection ?? {})) return false;
+
+  const loaded: SequenceFrame = {
+    index: shown.index,
+    frameNumber: shown.frameNumber,
+    file: shown.file,
+    exrSelection: selection,
+  };
+  const image = await loadFrameImage(loaded, undefined, downscale);
+  if (layerChanges.get(frames) !== change) {
+    releaseFrame(loaded);
+    return false;
+  }
+
+  preloadRuns.delete(frames); // stops a preload of the previous layer
+  for (const frame of frames) {
+    loadsInFlight.delete(frame);
+    releaseFrame(frame);
+    frame.exrSelection = selection;
+  }
+  shown.image = image;
+  shown.decodedData = loaded.decodedData;
+  shown.downscale = loaded.downscale;
+  frameByBitmap.set(image, shown);
+  return true;
 }
 
 /**
@@ -621,6 +693,7 @@ export async function createSequenceInfo(files: File[], fps: number = 24): Promi
     fps,
     missingFrames,
     ...(isSceneLinear(firstFrame.decodedData) ? { isHDR: true } : {}),
+    ...(firstFrame.decodedData?.layers ? { exrLayers: firstFrame.decodedData.layers } : {}),
   };
 }
 
@@ -685,6 +758,7 @@ export function getSequenceFrameRange(sequenceInfo: SequenceInfo): number {
  */
 export function disposeSequence(frames: SequenceFrame[]): void {
   preloadRuns.delete(frames); // stops a preload in progress
+  layerChanges.delete(frames);
   for (const frame of frames) {
     if (frame.image) {
       frame.image.close();
