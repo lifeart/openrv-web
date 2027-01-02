@@ -4,6 +4,8 @@ import {
   getViewerState,
   getSessionState,
   captureViewerScreenshot,
+  captureViewerScreenshotClean,
+  canvasHasContent,
   imagesAreDifferent,
 } from './fixtures';
 import path from 'path';
@@ -11,6 +13,8 @@ import path from 'path';
 // EXR test file paths
 const SAMPLE_EXR = 'sample/test_hdr.exr';
 const SAMPLE_EXR_SMALL = 'sample/test_small.exr';
+// The pixels of SAMPLE_EXR, written with HTJ2K compression by the OpenEXR library
+const SAMPLE_EXR_HTJ2K = 'sample/test_hdr_htj2k.exr';
 
 async function setRangeValue(slider: import('@playwright/test').Locator, value: number) {
   await slider.evaluate((el, val) => {
@@ -86,6 +90,25 @@ test.describe('EXR Format Support', () => {
       // We can verify this by checking the session state or info panel
       const state = await getSessionState(page);
       expect(state.hasMedia).toBe(true);
+    });
+
+    test('EXR-005: HTJ2K compression should show the same picture as the uncompressed file', async ({ page }) => {
+      const show = async (file: string) => {
+        await page.locator('input[type="file"]').first().setInputFiles(path.resolve(process.cwd(), file));
+        await expect.poll(() => canvasHasContent(page), { timeout: 15_000 }).toBe(true);
+      };
+      const empty = await captureViewerScreenshotClean(page);
+      await show(SAMPLE_EXR);
+      await page.waitForTimeout(1000);
+      const expected = await captureViewerScreenshotClean(page);
+      expect(imagesAreDifferent(empty, expected)).toBe(true);
+
+      await page.reload();
+      await waitForTestHelper(page);
+      await show(SAMPLE_EXR_HTJ2K);
+      await expect
+        .poll(async () => imagesAreDifferent(expected, await captureViewerScreenshotClean(page)), { timeout: 15_000 })
+        .toBe(false);
     });
 
     test('EXR-004: should handle small EXR files', async ({ page }) => {
