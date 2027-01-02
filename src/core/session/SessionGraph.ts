@@ -3,7 +3,7 @@ import type { GTOData } from 'gto-js';
 import { EventEmitter, type EventMap } from '../../utils/EventEmitter';
 import { parseRVEDL, type RVEDLEntry } from '../../formats/RVEDLParser';
 import { type Graph } from '../graph/Graph';
-import { loadGTOGraph } from './GTOGraphLoader';
+import { findLostNodes, loadGTOGraph } from './GTOGraphLoader';
 import type { GTOParseResult, SkippedNodeInfo } from './GTOGraphLoader';
 import type { DegradedModeInfo } from '../../composite/BlendModes';
 import { resolveProperty as _resolveProperty, resolveGTOByHash, resolveGTOByAt } from './PropertyResolver';
@@ -539,9 +539,7 @@ export class SessionGraph extends EventEmitter<SessionGraphEvents> {
 
       // Emit skipped nodes warning if any mapped-but-unimplemented nodes were dropped
       if (result.skippedNodes.length > 0) {
-        const meaningful = result.skippedNodes.filter(
-          (s) => s.reason === 'unregistered_type' || s.reason === 'creation_failed',
-        );
+        const meaningful = findLostNodes(result.skippedNodes);
         if (meaningful.length > 0) {
           log.warn('Import skipped nodes:', meaningful.map((s) => `${s.name} (${s.protocol})`).join(', '));
           this.emit('skippedNodes', result.skippedNodes);

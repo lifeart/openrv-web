@@ -15,7 +15,8 @@ import {
 } from './GTOGraphLoader';
 import type { GTOParseResult, SkippedNodeInfo } from './GTOGraphLoader';
 import type { DegradedModeInfo } from '../../composite/BlendModes';
-import type { GTODTO } from 'gto-js';
+import desktopSession from '../../../sample/test_session.rv?raw';
+import { GTODTO, SimpleReader } from 'gto-js';
 import { NodeFactory } from '../../nodes/base/NodeFactory';
 
 // Create a mock GTODTO object
@@ -2255,7 +2256,7 @@ describe('GTOGraphLoader', () => {
 
   describe('skippedNodes tracking (Issue #20)', () => {
     it('GTO-SKIP-001: reports unregistered node types in skippedNodes', () => {
-      // RVColor is mapped in PROTOCOL_TO_NODE_TYPE but not registered in NodeFactory
+      // RVOCIO is mapped in PROTOCOL_TO_NODE_TYPE but not registered in NodeFactory
       vi.spyOn(NodeFactory, 'isRegistered').mockImplementation((type: string) => type === 'RVSequenceGroup');
       vi.spyOn(NodeFactory, 'create').mockReturnValue({
         type: 'RVSequenceGroup',
@@ -2269,29 +2270,88 @@ describe('GTOGraphLoader', () => {
         sessions: [{ name: 'TestSession' }],
         objects: [
           { name: 'seq', protocol: 'RVSequenceGroup', components: { mode: { inputs: [] } } },
-          { name: 'color1', protocol: 'RVColor', components: { mode: { inputs: [] } } },
-          { name: 'color2', protocol: 'RVColor', components: { mode: { inputs: [] } } },
-          { name: 'xform1', protocol: 'RVTransform2D', components: { mode: { inputs: [] } } },
+          { name: 'ocio1', protocol: 'RVOCIO', components: { mode: { inputs: [] } } },
+          { name: 'ocio2', protocol: 'RVOCIO', components: { mode: { inputs: [] } } },
+          { name: 'clarity1', protocol: 'RVClarity', components: { mode: { inputs: [] } } },
         ],
       });
 
       const result = loadGTOGraph(dto as never);
 
-      // Should have 3 skipped nodes (2 RVColor + 1 RVTransform2D)
+      // Should have 3 skipped nodes (2 RVOCIO + 1 RVClarity)
       const unregistered = result.skippedNodes.filter((s) => s.reason === 'unregistered_type');
       expect(unregistered).toHaveLength(3);
-      expect(unregistered.map((s) => s.protocol)).toContain('RVColor');
-      expect(unregistered.map((s) => s.protocol)).toContain('RVTransform2D');
+      expect(unregistered.map((s) => s.protocol)).toContain('RVOCIO');
+      expect(unregistered.map((s) => s.protocol)).toContain('RVClarity');
 
       // Should contain the node names
-      expect(unregistered.map((s) => s.name)).toContain('color1');
-      expect(unregistered.map((s) => s.name)).toContain('color2');
-      expect(unregistered.map((s) => s.name)).toContain('xform1');
+      expect(unregistered.map((s) => s.name)).toContain('ocio1');
+      expect(unregistered.map((s) => s.name)).toContain('ocio2');
+      expect(unregistered.map((s) => s.name)).toContain('clarity1');
 
       // mappedType should be set
       for (const s of unregistered) {
         expect(s.mappedType).toBeTruthy();
       }
+    });
+
+    it('GTO-SKIP-001b: nodes whose settings are read from the file are not reported as lost', () => {
+      vi.spyOn(NodeFactory, 'isRegistered').mockReturnValue(false);
+
+      const dto = createMockDTO({
+        sessions: [{ name: 'TestSession' }],
+        objects: [
+          { name: 'paint', protocol: 'RVPaint', components: { mode: { inputs: [] } } },
+          { name: 'color', protocol: 'RVColor', components: { mode: { inputs: [] } } },
+          { name: 'displayGroup', protocol: 'RVDisplayGroup', components: { mode: { inputs: [] } } },
+          { name: 'ocio', protocol: 'RVOCIO', components: { mode: { inputs: [] } } },
+        ],
+      });
+
+      const { skippedNodes } = loadGTOGraph(dto as never);
+
+      expect(skippedNodes.map((s) => [s.name, s.reason])).toEqual([
+        ['paint', 'read_as_settings'],
+        ['color', 'read_as_settings'],
+        ['displayGroup', 'read_as_settings'],
+        ['ocio', 'unregistered_type'],
+      ]);
+      expect(formatSkippedNodesWarning(skippedNodes)).toBe('1 node(s) were skipped during import: 1 RVOCIO');
+    });
+
+    describe('a session saved by desktop RV', () => {
+      const saved = desktopSession.replace(/\r\n/g, '\n');
+
+      function warningAfter(protocol: string, from: string, to: string): string | null {
+        const start = saved.indexOf(` : ${protocol} (`);
+        const at = saved.indexOf(from, start);
+        expect(start, protocol).toBeGreaterThan(-1);
+        expect(at, from).toBeGreaterThan(start);
+
+        const reader = new SimpleReader();
+        reader.open(saved.slice(0, at) + to + saved.slice(at + from.length));
+        const { skippedNodes } = loadGTOGraph(new GTODTO(reader.result));
+        // Sources and groups are not registered in this file.
+        return formatSkippedNodesWarning(skippedNodes.filter((s) => !/Group$|Source$/.test(s.protocol)));
+      }
+
+      it('GTO-SKIP-001c: nodes left at their defaults give no warning', () => {
+        expect(warningAfter('RVRetime', 'float scale = 1', 'float scale = 1')).toBeNull();
+      });
+
+      it.each([
+        ['RVRetime', 'float scale = 1', 'float scale = 2'],
+        ['RVRetime', 'int active = 0', 'int active = 1'],
+        ['RVLookLUT', 'int active = 0', 'int active = 1'],
+        ['RVCacheLUT', 'int active = 0', 'int active = 1'],
+        ['RVSourceStereo', 'float relativeOffset = 0', 'float relativeOffset = 0.1'],
+        ['RVSourceStereo', 'int flop = 0', 'int flop = 1'],
+        ['RVOverlay', 'overlay\n    {', 'matte { int show = 1 }\n    overlay\n    {'],
+        ['RVDispTransform2D', '[ [ 0 0 ] ]', '[ [ 0.5 0 ] ]'],
+        ['RVSoundTrack', 'int mute = 0', 'int mute = 1'],
+      ])('GTO-SKIP-001d: a changed %s is reported (%s to %s)', (protocol, from, to) => {
+        expect(warningAfter(protocol, from, to)).toBe(`1 node(s) were skipped during import: 1 ${protocol}`);
+      });
     });
 
     it('GTO-SKIP-002: reports unmapped protocols in skippedNodes', () => {
@@ -2345,14 +2405,14 @@ describe('GTOGraphLoader', () => {
         sessions: [{ name: 'TestSession' }],
         objects: [
           { name: 'seq', protocol: 'RVSequenceGroup', components: { mode: { inputs: [] } } },
-          { name: 'color1', protocol: 'RVColor', components: { mode: { inputs: [] } } },
+          { name: 'ocio1', protocol: 'RVOCIO', components: { mode: { inputs: [] } } },
         ],
       });
 
       loadGTOGraph(dto as never);
 
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Skipped 1 mapped-but-unimplemented node(s)'));
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('RVColor'));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('RVOCIO'));
 
       warnSpy.mockRestore();
     });

@@ -25,7 +25,20 @@ export interface SkippedNodeInfo {
   name: string;
   protocol: string;
   mappedType: string | null;
-  reason: 'unmapped_protocol' | 'unregistered_type' | 'creation_failed';
+  /**
+   * - `unmapped_protocol`: RV node type we do not know
+   * - `read_as_settings`: no graph node, but nothing is lost: the settings are
+   *   read from the file directly, or the node only groups other nodes
+   * - `no_effect`: not implemented, but left at its defaults, where it does nothing
+   * - `unregistered_type`: known RV node type that is not implemented
+   * - `creation_failed`: the node could not be built
+   */
+  reason: 'unmapped_protocol' | 'read_as_settings' | 'no_effect' | 'unregistered_type' | 'creation_failed';
+}
+
+/** Skipped nodes whose content is missing from the imported session. */
+export function findLostNodes(skipped: SkippedNodeInfo[]): SkippedNodeInfo[] {
+  return skipped.filter((s) => s.reason === 'unregistered_type' || s.reason === 'creation_failed');
 }
 
 /**
@@ -110,8 +123,8 @@ export interface GTOParseResult {
 /**
  * Maps RV node protocols to our registered node types
  *
- * Note: Effect nodes (RVColor, RVTransform2D, etc.) are mapped but not yet
- * implemented. They will be silently skipped during graph construction.
+ * Note: most effect nodes (RVColor, RVTransform2D, etc.) have no graph node.
+ * See PROTOCOLS_READ_AS_SETTINGS for those whose settings are imported anyway.
  */
 const PROTOCOL_TO_NODE_TYPE: Record<string, string> = {
   // Source nodes
@@ -194,6 +207,84 @@ const PROTOCOL_TO_NODE_TYPE: Record<string, string> = {
   // Paint/Annotation nodes
   RVPaint: 'RVPaint',
 };
+
+/**
+ * Node types that never become graph nodes although their content is imported.
+ * GTOSettingsParser and AnnotationStore read them straight from the file, so
+ * warning that they were skipped would be wrong. Groups hold no settings.
+ */
+const PROTOCOLS_READ_AS_SETTINGS: ReadonlySet<string> = new Set([
+  'RVColor',
+  'RVDisplayColor',
+  'RVColorExposure',
+  'RVColorSaturation',
+  'RVColorVibrance',
+  'RVColorShadow',
+  'RVColorHighlight',
+  'RVColorCDL',
+  'RVColorACESLogCDL',
+  'RVLinearize',
+  'RVTransform2D',
+  'RVLensWarp',
+  'RVFormat',
+  'RVChannelMap',
+  'RVDisplayStereo',
+  'RVNoiseReduction',
+  'RVFilterGaussian',
+  'RVUnsharpMask',
+  'RVPaint',
+  'Waveform',
+  'RVViewGroup',
+  'RVDisplayGroup',
+  'RVViewPipelineGroup',
+]);
+
+function isAt(value: unknown, fallback: number): boolean {
+  const values = Array.isArray(value) ? value.flat() : [value ?? fallback];
+  return values.every((v) => v === fallback);
+}
+
+/**
+ * RV writes these nodes into every session, most often at their defaults.
+ * Each check tells whether the node does nothing, so that the import warning
+ * names only the nodes whose absence changes the result.
+ */
+const HAS_NO_EFFECT: Record<string, (p: Record<string, unknown>) => boolean> = {
+  RVCache: () => true,
+  RVLookLUT: (p) => !(p.lookLutComponentActive ?? p.lookLutActive),
+  RVCacheLUT: (p) => !(p.lookLutComponentActive ?? p.lookLutActive),
+  RVRetime: (p) =>
+    isAt(p.visualScale, 1) &&
+    isAt(p.visualOffset, 0) &&
+    isAt(p.audioScale, 1) &&
+    isAt(p.audioOffset, 0) &&
+    !p.warpActive &&
+    !p.explicitActive,
+  RVSourceStereo: (p) =>
+    !p.sourceStereoSwap &&
+    isAt(p.sourceStereoRelativeOffset, 0) &&
+    isAt(p.sourceStereoRightOffset, 0) &&
+    !p.rightEyeFlip &&
+    !p.rightEyeFlop &&
+    isAt(p.rightEyeRotate, 0) &&
+    isAt(p.rightEyeTranslate, 0),
+  RVOverlay: (p) =>
+    p.overlayShow === false || !(p.matteShow || p.overlayRectangles || p.overlayTexts || p.overlayWindows),
+  RVDispTransform2D: (p) =>
+    p.dispTransformActive === false ||
+    (isAt(p.dispTransformTranslate, 0) && isAt(p.dispTransformScale, 1) && isAt(p.dispTransformRotate, 0)),
+  RVSoundTrack: (p) =>
+    isAt(p.audioVolume, 1) &&
+    isAt(p.audioBalance, 0) &&
+    isAt(p.audioOffset, 0) &&
+    isAt(p.audioInternalOffset, 0) &&
+    !p.audioMute,
+};
+
+function skipReason(info: GTONodeInfo): SkippedNodeInfo['reason'] {
+  if (PROTOCOLS_READ_AS_SETTINGS.has(info.protocol)) return 'read_as_settings';
+  return HAS_NO_EFFECT[info.protocol]?.(info.properties) ? 'no_effect' : 'unregistered_type';
+}
 
 /**
  * Load node graph from an already-parsed GTODTO
@@ -2169,8 +2260,7 @@ function parseGTOToGraph(dto: GTODTO, availableFiles?: Map<string, File[]>): GTO
     }
 
     if (!NodeFactory.isRegistered(nodeType)) {
-      // Node type mapped but not implemented yet - skip silently
-      skippedNodes.push({ name, protocol: info.protocol, mappedType: nodeType, reason: 'unregistered_type' });
+      skippedNodes.push({ name, protocol: info.protocol, mappedType: nodeType, reason: skipReason(info) });
       continue;
     }
 
@@ -2196,7 +2286,7 @@ function parseGTOToGraph(dto: GTODTO, availableFiles?: Map<string, File[]>): GTO
   }
 
   // Warn about unregistered but mapped nodes
-  const unregistered = skippedNodes.filter((s) => s.reason === 'unregistered_type' || s.reason === 'creation_failed');
+  const unregistered = findLostNodes(skippedNodes);
   if (unregistered.length > 0) {
     const types = [...new Set(unregistered.map((s) => s.mappedType))].join(', ');
     logger.warn(`Skipped ${unregistered.length} mapped-but-unimplemented node(s): ${types}`);
@@ -2311,7 +2401,7 @@ export function getGraphSummary(result: GTOParseResult): string {
 }
 
 export function formatSkippedNodesWarning(skipped: SkippedNodeInfo[]): string | null {
-  const meaningful = skipped.filter((s) => s.reason === 'unregistered_type' || s.reason === 'creation_failed');
+  const meaningful = findLostNodes(skipped);
   if (meaningful.length === 0) return null;
 
   const counts = new Map<string, number>();

@@ -314,7 +314,7 @@ Custom bindings are stored in the browser's localStorage and persist across sess
 
 Keyboard shortcuts are automatically disabled when typing in text inputs, number inputs, search fields, password fields, textareas, and contenteditable elements. This prevents shortcuts from interfering with text entry.
 
-Shortcuts remain active when focused on non-text controls such as checkboxes and buttons. A button that was clicked with the mouse does not capture `Space` or the arrow keys: they still play/pause and step frames. When a control is reached with the keyboard (`Tab`), `Space`/`Enter` activate it and arrow keys move between toolbar items. Sliders, lists, menus and tab strips keep their own arrow keys while they are focused, and shortcuts are paused while a modal dialog is open.
+Shortcuts remain active when focused on non-text controls such as checkboxes and buttons. A button that was clicked with the mouse does not capture `Space` or the arrow keys: they still play/pause and step frames, also after `Escape` closes the panel that the button opened. When a control is reached with the keyboard (`Tab`), `Space`/`Enter` activate it and arrow keys move between toolbar items. Sliders, lists, menus and tab strips keep their own arrow keys while they are focused, and shortcuts are paused while a modal dialog is open.
 
 ---
 

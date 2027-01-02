@@ -130,6 +130,9 @@ test.describe('Paint Coordinate System', () => {
     expect(text.position.x).toBeCloseTo(0.0, 1);
     expect(text.position.y).toBeCloseTo(0.0, 1);
 
+    // Everything in this session is imported, so nothing may warn that it was not.
+    await expect(page.locator('#modal-container .modal')).toHaveCount(0);
+
     // 4. Trigger Export and verify round-trip
     const downloadPromise = page.waitForEvent('download', { timeout: 10000 });
 

@@ -5755,3 +5755,23 @@ Also in `.3dl` files:
 **Fix**: the default Brightness is `log2(10)` = 3.32 (`DEFAULT_DRAGO_BRIGHTNESS`), which makes the result equal to the published curve. The curve itself stays as it is, because `ToneMapping` nodes in saved graphs and API callers hold a brightness for its scale.
 
 **Tests added**: `HDRTM-U_DRAGO_011` compares the operator with the formula of the paper.
+
+---
+
+## Issue #618: Opening an RV session warned about nodes that were not lost
+
+**Root cause** (`GTOGraphLoader.ts`): every RV node without a graph node of its own counted as skipped. That included nodes whose settings are read straight from the file, such as `RVPaint` and `RVColor`, and nodes that desktop RV writes into every session at their defaults. So each session opened with a warning dialog, whether something was missing or not.
+
+**Fix**: a skipped node has a reason. `read_as_settings` and `no_effect` are not reported; the warning names only nodes whose absence changes the result, such as an active `RVLookLUT` or a retime with a scale.
+
+**Tests added**: `GTO-SKIP-001b` to `GTO-SKIP-001d` with `sample/test_session.rv`, and a check in `e2e/paint-coordinates.spec.ts`.
+
+---
+
+## Issue #619: Arrow keys did not step frames after Escape closed a panel
+
+**Root cause** (`pointerFocus.ts`): a panel gives focus back to the button that opened it. After a mouse click on that button, focus that came back through `Escape` counted as keyboard focus, so the arrows moved along the toolbar.
+
+**Fix**: a button that was clicked keeps counting as clicked when focus returns to it, unless a navigation key (`Tab`, arrows, `Home`, `End`) brought it there.
+
+**Tests added**: `PTRF-006`, `PTRF-007`; `CROP-051` and `CROP-052` pass again.

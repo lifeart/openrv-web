@@ -104,6 +104,10 @@ The following table shows how desktop RV node types map to OpenRV Web node types
 | `RVFormat` | Format state | Pixel format configuration |
 | `RVChannelMap` | Channel state | Channel remapping |
 
+Most effect, display and view nodes have no graph node of their own. Their settings are read from the file and applied to the viewer. The viewer holds one set of them, so in a session with several sources the first `RVColor`, `RVLinearize`, `RVTransform2D` or `RVLensWarp` node sets the look of all of them.
+
+After the import a warning lists the nodes whose content could not be restored. Nodes left at their defaults, which desktop RV writes into every session, are not listed.
+
 ### Color Management Nodes
 
 | RV Protocol | OpenRV Web Node | Status |
@@ -244,6 +248,7 @@ The following features from the desktop session will need manual re-application:
 |---------|----------------|
 | OCIO configuration | Re-load the .ocio config file via the OCIO panel |
 | Custom Mu/Python scripts | No equivalent; functionality must be achieved through built-in tools |
+| Nodes named in the import warning (for example an active `RVLookLUT` or a muted `RVSoundTrack`) | Set them up again with the built-in tools |
 | Plugin-dependent node types | These nodes are skipped during import |
 | Hardware display calibration | Use the browser's built-in color management |
 | LUT files referenced by path | Re-load LUT files via the LUT panel |

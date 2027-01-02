@@ -1206,8 +1206,10 @@ test.describe('Spotlight Feature Interactions', () => {
     await page.keyboard.press('Shift+q');
     await waitForSpotlightEnabled(page, true);
 
-    // Pan the viewer (not the spotlight)
+    // Pan the viewer (not the spotlight). An image that fits the window stays
+    // centered, so zoom in first.
     await page.evaluate(() => {
+      (window as any).__OPENRV_TEST__?.mutations?.setViewerZoom(2);
       (window as any).__OPENRV_TEST__?.mutations?.setViewerPan(50, 50);
     });
     await waitForCondition(
