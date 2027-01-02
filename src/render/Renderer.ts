@@ -115,9 +115,10 @@ export class Renderer implements RendererBackend {
 
   // HDR output mode (not part of shader state — controls drawingBufferColorSpace)
   private hdrOutputMode: 'sdr' | 'hlg' | 'pq' | 'extended' = 'sdr';
-  // Set when the output mode or headroom changes. Neither goes through the
-  // ShaderStateManager dirty flags, so without this a still image would keep
-  // the frame encoded for the previous mode (e.g. HLG pixels in a PQ buffer).
+  // Set when the output mode, the headroom or the user rotation/flip changes.
+  // None of them goes through the ShaderStateManager dirty flags, so without
+  // this a still image would keep the previous frame (e.g. HLG pixels in a PQ
+  // buffer, or the picture before the flip).
   private outputConfigChanged = false;
 
   // Whether a half-float (RGBA16F) drawing buffer is active via drawingBufferStorage
@@ -1343,6 +1344,9 @@ export class Renderer implements RendererBackend {
    * Combined with video rotation metadata in the vertex shader.
    */
   setUserTransform(rotation: number, flipH: boolean, flipV: boolean): void {
+    if (rotation !== this._userRotation || flipH !== this._userFlipH || flipV !== this._userFlipV) {
+      this.outputConfigChanged = true;
+    }
     this._userRotation = rotation;
     this._userFlipH = flipH;
     this._userFlipV = flipV;

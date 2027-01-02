@@ -194,11 +194,9 @@ test.describe('Playback Edge Cases', () => {
       expect(state.loopMode).toBe('once');
       const inPoint = state.inPoint;
 
-      // Go to in-point + 2
-      await page.keyboard.press('Home');
-      await page.keyboard.press('ArrowRight');
-      await page.keyboard.press('ArrowRight');
-      await waitForFrame(page, inPoint + 2);
+      // Start from the out-point: a run of two frames ends before the test sees it playing
+      await page.keyboard.press('End');
+      await waitForFrame(page, state.outPoint);
 
       // Set reverse direction
       await page.keyboard.press('ArrowUp');

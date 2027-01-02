@@ -7,7 +7,7 @@ import {
   imagesAreDifferent,
   getColorState,
   toggleScopeByKey,
-  logImageDiff,
+  captureChangedViewer,
 } from './fixtures';
 import path from 'path';
 import fs from 'fs';
@@ -719,12 +719,7 @@ test.describe('HDR Format Integration', () => {
       { timeout: 10000 },
     );
 
-    const after = await captureViewerScreenshot(page);
-
-    await logImageDiff(page, 'HDR-F-033', before, after);
-    await page.waitForTimeout(1500);
-    await logImageDiff(page, 'HDR-F-033 later', before, await captureViewerScreenshot(page));
-    expect(imagesAreDifferent(before, after)).toBe(true);
+    await captureChangedViewer(page, before);
   });
 
   test('HDR-F-034: HDR formats should work with flip operations', async ({ page }) => {
@@ -747,12 +742,7 @@ test.describe('HDR Format Integration', () => {
       { timeout: 10000 },
     );
 
-    const after = await captureViewerScreenshot(page);
-
-    await logImageDiff(page, 'HDR-F-034', before, after);
-    await page.waitForTimeout(1500);
-    await logImageDiff(page, 'HDR-F-034 later', before, await captureViewerScreenshot(page));
-    expect(imagesAreDifferent(before, after)).toBe(true);
+    await captureChangedViewer(page, before);
   });
 
   test('HDR-F-035: app remains functional when no file is loaded', async ({ page }) => {

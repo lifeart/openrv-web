@@ -1676,6 +1676,7 @@ export async function captureViewerScreenshotClean(page: Page): Promise<Buffer> 
       '.ab-indicator',
       '.color-controls-panel',
       '[data-testid="lut-pipeline-panel"]',
+      '[data-testid="fps-indicator"]',
     ];
     for (const sel of overlaySelectors) {
       const el = document.querySelector(sel) as HTMLElement | null;
@@ -1695,6 +1696,7 @@ export async function captureViewerScreenshotClean(page: Page): Promise<Buffer> 
       '.ab-indicator',
       '.color-controls-panel',
       '[data-testid="lut-pipeline-panel"]',
+      '[data-testid="fps-indicator"]',
     ];
     for (const sel of overlaySelectors) {
       const el = document.querySelector(sel) as HTMLElement | null;
@@ -2877,41 +2879,47 @@ export async function loadRvSessionFile(page: Page, filePath: string): Promise<v
   );
 }
 
-// TEMPORARY: prints where two screenshots differ
-export async function logImageDiff(page: Page, name: string, a: Buffer, b: Buffer): Promise<void> {
-  const text = await page.evaluate(
-    async ([x, y]) => {
+/**
+ * Count the pixels that differ between two PNG screenshots of the same size.
+ * For parts of the page where Chrome smooths a few edge pixels of the text
+ * differently from one shot to the next.
+ */
+export async function countDifferentPixels(page: Page, a: Buffer, b: Buffer): Promise<number> {
+  return page.evaluate(
+    async ([first, second]) => {
       const load = async (data: string) => {
-        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-        const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
-        c.drawImage(bmp, 0, 0);
-        return c.getImageData(0, 0, bmp.width, bmp.height);
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
       };
-      const [p, q] = [await load(x!), await load(y!)];
-      let [x0, y0, x1, y1, n] = [1e9, 1e9, -1, -1, 0];
-      if (p.width === q.width && p.height === q.height)
-        for (let i = 0; i < p.data.length; i += 4)
-          if (p.data[i] !== q.data[i] || p.data[i + 1] !== q.data[i + 1] || p.data[i + 2] !== q.data[i + 2]) {
-            const [u, v] = [(i / 4) % p.width, Math.floor(i / 4 / p.width)];
-            [x0, y0, x1, y1, n] = [Math.min(x0, u), Math.min(y0, v), Math.max(x1, u), Math.max(y1, v), n + 1];
-          }
-      const at = (d: ImageData, u: number, v: number) => {
-        const i = (Math.floor(v * d.height) * d.width + Math.floor(u * d.width)) * 4;
-        return [...d.data.slice(i, i + 3)].join(',');
-      };
-      const corners = (d: ImageData) =>
-        [
-          [0.1, 0.1],
-          [0.9, 0.1],
-          [0.1, 0.9],
-          [0.9, 0.9],
-          [0.5, 0.5],
-        ]
-          .map(([u, v]) => at(d, u!, v!))
-          .join(' ');
-      return `${p.width}x${p.height} / ${q.width}x${q.height} diff ${n} px, box ${x0},${y0}-${x1},${y1} | ${corners(p)} | ${corners(q)}`;
+      const [p, q] = [await load(first!), await load(second!)];
+      if (p.width !== q.width || p.height !== q.height) return Infinity;
+      let count = 0;
+      for (let i = 0; i < p.data.length; i += 4) {
+        if (p.data[i] !== q.data[i] || p.data[i + 1] !== q.data[i + 1] || p.data[i + 2] !== q.data[i + 2]) count++;
+      }
+      return count;
     },
     [a.toString('base64'), b.toString('base64')],
   );
-  console.log(`DIAG ${name}: ${text}`);
+}
+
+/**
+ * Wait until the viewer looks different from `before` and return the new
+ * screenshot. The machines of the CI draw in software, so a change can take
+ * longer than a fixed pause allows.
+ */
+export async function captureChangedViewer(page: Page, before: Buffer): Promise<Buffer> {
+  let after = before;
+  await expect
+    .poll(
+      async () => {
+        after = await captureViewerScreenshot(page);
+        return imagesAreDifferent(before, after);
+      },
+      { message: 'the viewer should change', timeout: TIMEOUT_LONG },
+    )
+    .toBe(true);
+  return after;
 }

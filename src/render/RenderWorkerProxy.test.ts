@@ -1291,6 +1291,15 @@ describe('RenderWorkerProxy', () => {
       expect(proxy.getTextureFilterMode()).toBe('nearest');
     });
 
+    it('RWP-SURF-004: only a changed rotation or flip asks for a redraw', () => {
+      mockWorker.simulateMessage({ type: 'ready' });
+      void proxy.renderHDRAsync(createImage()).catch(() => {});
+      proxy.setUserTransform(0, false, false);
+      expect(proxy.hasPendingStateChanges()).toBe(false);
+      proxy.setUserTransform(0, true, false);
+      expect(proxy.hasPendingStateChanges()).toBe(true);
+    });
+
     it('RWP-SURF-003: applyRenderState forwards fields the old per-field path dropped', () => {
       mockWorker.simulateMessage({ type: 'ready' });
       const fileLUT = new Float32Array(8 * 3);

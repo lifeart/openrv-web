@@ -11,7 +11,7 @@ import {
   waitForPlaybackState,
   waitForPlaybackSpeed,
   waitForCondition,
-  logImageDiff,
+  captureViewerScreenshotClean,
 } from './fixtures';
 
 /**
@@ -63,8 +63,8 @@ test.describe('Playback Frame Integrity', () => {
   });
 
   test('PFI-004: Seek back to frame 1 produces identical visual', async ({ page }) => {
-    // Capture frame 1
-    const frame1Screenshot = await captureViewerScreenshot(page);
+    // Capture frame 1, without the FPS indicator that keeps the last measured speed
+    const frame1Screenshot = await captureViewerScreenshotClean(page);
 
     // Play forward a bit
     await page.keyboard.press('Space');
@@ -81,9 +81,8 @@ test.describe('Playback Frame Integrity', () => {
     await page.waitForTimeout(200);
 
     // Capture frame 1 again
-    const frame1Again = await captureViewerScreenshot(page);
+    const frame1Again = await captureViewerScreenshotClean(page);
 
-    await logImageDiff(page, 'PFI-004', frame1Screenshot, frame1Again);
     // Should match (seek accuracy)
     expect(frame1Screenshot.equals(frame1Again)).toBe(true);
   });

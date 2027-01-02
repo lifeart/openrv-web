@@ -299,11 +299,16 @@ test.describe('Parade Scope (RGB Parade)', () => {
       const saturationSlider = await getSliderByLabel(page, 'Saturation');
       await saturationSlider.fill('2');
       await saturationSlider.dispatchEvent('input');
-      await page.waitForTimeout(300);
 
       // With high saturation, R/G/B channels should diverge more
-      const saturatedParade = await page.locator('[data-testid="waveform-container"] canvas').screenshot();
-      expect(imagesAreDifferent(initialParade, saturatedParade)).toBe(true);
+      await expect
+        .poll(async () =>
+          imagesAreDifferent(
+            initialParade,
+            await page.locator('[data-testid="waveform-container"] canvas').screenshot(),
+          ),
+        )
+        .toBe(true);
     });
 
     test('PARADE-021: parade displays correctly with desaturated content', async ({ page }) => {

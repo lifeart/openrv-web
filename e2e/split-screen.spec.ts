@@ -8,6 +8,7 @@ import {
   getViewerState,
   getSessionState,
   captureViewerScreenshot,
+  captureChangedViewer,
   captureBSideScreenshot,
   captureASideScreenshot,
   captureBothSidesScreenshot,
@@ -611,13 +612,9 @@ test.describe('Split Screen A/B Comparison', () => {
       await page.keyboard.press('End');
       const state = await getSessionState(page);
       await waitForFrame(page, state.frameCount);
-      // Allow canvas to fully render the last frame (generous for parallel load)
-      await page.waitForTimeout(800);
-
-      const screenshotEnd = await captureViewerScreenshot(page);
 
       // Both A and B should show last frame (screenshot should be different from start)
-      expect(imagesAreDifferent(screenshotStart, screenshotEnd)).toBe(true);
+      await captureChangedViewer(page, screenshotStart);
     });
 
     test('SPLIT-E026: vertical split screen updates both sources during frame navigation', async ({ page }) => {

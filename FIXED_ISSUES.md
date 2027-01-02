@@ -5688,7 +5688,8 @@ Also fixed, found by the same end-to-end tests:
 - The Overlays menu showed the info strip and the FPS indicator as off at start although they are on, and its buttons did not tell assistive technology their state (`aria-pressed`).
 - "Import Annotations (JSON)" was hidden in the Export menu until the session had annotations.
 - After choosing 50%, 100%, 200% or 400% in the zoom menu, or with a zoom key, the image could not be dragged: the viewer was still in "Fit" mode, which holds the image in the center. Zooming with the wheel was not affected.
+- Flipping a still HDR image (EXR, DPX, Radiance HDR...), or rotating a square one, changed nothing on screen until something else caused a redraw: the viewer compares the image, its size and the shader settings to decide whether to draw again, and the flip was in none of them.
 - A project file with an incomplete `cdl` block (older or written by hand) failed to open with "Cannot read properties of undefined". Missing values now get their defaults.
 - In the Custom Key Bindings dialog the focus was lost after setting or resetting a key, so `Escape` no longer closed the dialog.
 
-**Tests added**: `PTRF-001` to `PTRF-010`, `FM-PTR-003`, `EXPORT-U100`, `SER-016`, `SHORTCUT-U120`, one test each in `buildViewTab.test.ts` and `TransformManager.test.ts`, and about 160 end-to-end tests that had failed for long are repaired. A pull request now runs the end-to-end spec files it changes.
+**Tests added**: `PTRF-001` to `PTRF-010`, `FM-PTR-003`, `EXPORT-U100`, `SER-016`, `SHORTCUT-U120`, `REN-ENC-010`, `RWP-SURF-004`, `VGLR-035`, one test each in `buildViewTab.test.ts` and `TransformManager.test.ts`, and about 160 end-to-end tests that had failed for long are repaired. A pull request now runs the end-to-end spec files it changes.
