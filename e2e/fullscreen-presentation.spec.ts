@@ -10,6 +10,7 @@ import {
   getCanvasDimensions,
   captureViewerScreenshot,
   waitForPendingFramesBelow,
+  logImageDiff,
 } from './fixtures';
 
 test.describe('Fullscreen / Presentation Mode', () => {
@@ -125,6 +126,7 @@ test.describe('Fullscreen / Presentation Mode', () => {
 
     // Header bar screenshot should match (proves chrome UI restored)
     const headerScreenAfter = await headerBar.screenshot();
+    await logImageDiff(page, 'FS-007', headerScreenBefore, headerScreenAfter);
     expect(headerScreenAfter.equals(headerScreenBefore)).toBe(true);
 
     // All elements should be visible

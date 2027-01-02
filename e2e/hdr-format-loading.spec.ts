@@ -7,6 +7,7 @@ import {
   imagesAreDifferent,
   getColorState,
   toggleScopeByKey,
+  logImageDiff,
 } from './fixtures';
 import path from 'path';
 import fs from 'fs';
@@ -720,6 +721,9 @@ test.describe('HDR Format Integration', () => {
 
     const after = await captureViewerScreenshot(page);
 
+    await logImageDiff(page, 'HDR-F-033', before, after);
+    await page.waitForTimeout(1500);
+    await logImageDiff(page, 'HDR-F-033 later', before, await captureViewerScreenshot(page));
     expect(imagesAreDifferent(before, after)).toBe(true);
   });
 
@@ -745,6 +749,9 @@ test.describe('HDR Format Integration', () => {
 
     const after = await captureViewerScreenshot(page);
 
+    await logImageDiff(page, 'HDR-F-034', before, after);
+    await page.waitForTimeout(1500);
+    await logImageDiff(page, 'HDR-F-034 later', before, await captureViewerScreenshot(page));
     expect(imagesAreDifferent(before, after)).toBe(true);
   });
 

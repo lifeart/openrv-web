@@ -2876,3 +2876,42 @@ export async function loadRvSessionFile(page: Page, filePath: string): Promise<v
     { timeout: TIMEOUT_LONG },
   );
 }
+
+// TEMPORARY: prints where two screenshots differ
+export async function logImageDiff(page: Page, name: string, a: Buffer, b: Buffer): Promise<void> {
+  const text = await page.evaluate(
+    async ([x, y]) => {
+      const load = async (data: string) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
+        c.drawImage(bmp, 0, 0);
+        return c.getImageData(0, 0, bmp.width, bmp.height);
+      };
+      const [p, q] = [await load(x!), await load(y!)];
+      let [x0, y0, x1, y1, n] = [1e9, 1e9, -1, -1, 0];
+      if (p.width === q.width && p.height === q.height)
+        for (let i = 0; i < p.data.length; i += 4)
+          if (p.data[i] !== q.data[i] || p.data[i + 1] !== q.data[i + 1] || p.data[i + 2] !== q.data[i + 2]) {
+            const [u, v] = [(i / 4) % p.width, Math.floor(i / 4 / p.width)];
+            [x0, y0, x1, y1, n] = [Math.min(x0, u), Math.min(y0, v), Math.max(x1, u), Math.max(y1, v), n + 1];
+          }
+      const at = (d: ImageData, u: number, v: number) => {
+        const i = (Math.floor(v * d.height) * d.width + Math.floor(u * d.width)) * 4;
+        return [...d.data.slice(i, i + 3)].join(',');
+      };
+      const corners = (d: ImageData) =>
+        [
+          [0.1, 0.1],
+          [0.9, 0.1],
+          [0.1, 0.9],
+          [0.9, 0.9],
+          [0.5, 0.5],
+        ]
+          .map(([u, v]) => at(d, u!, v!))
+          .join(' ');
+      return `${p.width}x${p.height} / ${q.width}x${q.height} diff ${n} px, box ${x0},${y0}-${x1},${y1} | ${corners(p)} | ${corners(q)}`;
+    },
+    [a.toString('base64'), b.toString('base64')],
+  );
+  console.log(`DIAG ${name}: ${text}`);
+}

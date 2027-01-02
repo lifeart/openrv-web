@@ -11,6 +11,7 @@ import {
   waitForPlaybackState,
   waitForPlaybackSpeed,
   waitForCondition,
+  logImageDiff,
 } from './fixtures';
 
 /**
@@ -82,6 +83,7 @@ test.describe('Playback Frame Integrity', () => {
     // Capture frame 1 again
     const frame1Again = await captureViewerScreenshot(page);
 
+    await logImageDiff(page, 'PFI-004', frame1Screenshot, frame1Again);
     // Should match (seek accuracy)
     expect(frame1Screenshot.equals(frame1Again)).toBe(true);
   });
