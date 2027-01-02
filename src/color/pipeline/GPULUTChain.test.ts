@@ -14,6 +14,7 @@ function createMockGL(): WebGL2RenderingContext {
     RGBA: 0x1908,
     RGB: 0x1907,
     RGB32F: 0x8815,
+    RGB16F: 0x881b,
     UNSIGNED_BYTE: 0x1401,
     FLOAT: 0x1406,
     FRAMEBUFFER: 0x8d40,
@@ -33,6 +34,7 @@ function createMockGL(): WebGL2RenderingContext {
     ARRAY_BUFFER: 0x8892,
     STATIC_DRAW: 0x88e4,
 
+    getExtension: vi.fn(() => ({})),
     createTexture: vi.fn(() => ({})),
     deleteTexture: vi.fn(),
     bindTexture: vi.fn(),

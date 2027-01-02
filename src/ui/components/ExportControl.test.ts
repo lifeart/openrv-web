@@ -837,4 +837,27 @@ describe('ExportControl annotations section', () => {
     control.dispose();
     document.body.innerHTML = '';
   });
+
+  it('EXPORT-U101: an annotation drawn after the menu was opened can be exported', () => {
+    let annotations = 0;
+    const control = new ExportControl();
+    control.setAnnotationCountSource(() => annotations);
+    document.body.appendChild(control.render());
+    const button = control.render().querySelector('button')!;
+    const exportItem = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) =>
+        el.textContent?.includes('Export Annotations (JSON)'),
+      )!;
+
+    button.click();
+    expect(exportItem().style.display).toBe('none');
+    button.click();
+
+    annotations = 1;
+    button.click();
+    expect(exportItem().style.display).toBe('');
+
+    control.dispose();
+    document.body.innerHTML = '';
+  });
 });

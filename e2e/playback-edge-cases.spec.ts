@@ -206,8 +206,9 @@ test.describe('Playback Edge Cases', () => {
       await page.keyboard.press('Space');
       await waitForPlaybackState(page, true);
 
-      // Wait for it to hit in-point and stop (once mode auto-stops)
-      await waitForPlaybackState(page, false);
+      // Wait for it to hit in-point and stop (once mode auto-stops). The whole
+      // clip has to be decoded and drawn, which takes a while without a GPU.
+      await waitForPlaybackState(page, false, 30000);
 
       state = await getSessionState(page);
       // Should have stopped at or near in-point

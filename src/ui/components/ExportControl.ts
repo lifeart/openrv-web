@@ -66,6 +66,7 @@ export class ExportControl extends EventEmitter<ExportControlEvents> {
   /** Section header for plugin exporters */
   private pluginExporterHeader: HTMLElement | null = null;
 
+  private getAnnotationCount: (() => number) | null = null;
   /** Elements that belong to the annotations export section (header, items, separator) */
   private annotationExportElements: HTMLElement[] = [];
   /** Current annotation count; controls visibility of the annotation export section */
@@ -404,6 +405,8 @@ export class ExportControl extends EventEmitter<ExportControlEvents> {
   }
 
   private openDropdown(): void {
+    if (this.getAnnotationCount) this.setAnnotationCount(this.getAnnotationCount());
+
     if (!document.body.contains(this.dropdown)) {
       document.body.appendChild(this.dropdown);
     }
@@ -522,6 +525,11 @@ export class ExportControl extends EventEmitter<ExportControlEvents> {
 
   private exportOTIO(): void {
     this.emit('otioExportRequested', undefined);
+  }
+
+  /** Where the number of annotations comes from. It is read each time the menu opens. */
+  setAnnotationCountSource(getCount: () => number): void {
+    this.getAnnotationCount = getCount;
   }
 
   /**
