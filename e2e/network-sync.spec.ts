@@ -148,6 +148,11 @@ test.describe('Network Sync', () => {
     page,
     context,
   }) => {
+    // Without a media permission Chrome puts a random .local name in place of the
+    // local address, and the CI machines cannot look such names up. The two pages
+    // would then never find each other.
+    await context.grantPermissions(['microphone']);
+
     const networkButton = page.locator('[data-testid="network-sync-button"]').first();
     await networkButton.click();
 
