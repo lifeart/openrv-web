@@ -54,7 +54,7 @@ export const LOG2_VIEW_LIMITS = { min: -24, max: 16 };
 const LOG2_MIN_WIDTH = 1;
 
 /** Linear light of each 8-bit sRGB code. */
-const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, code) => {
+export const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, code) => {
   const x = code / 255;
   return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
 });

@@ -605,3 +605,60 @@ describe('Histogram GPU rendering', () => {
     expect(mockProcessor!.setPlaybackMode).toHaveBeenCalledWith(false);
   });
 });
+
+describe('Histogram axis in stops', () => {
+  let histogram: Histogram;
+  const byTestId = (id: string) => histogram.render().querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+
+  beforeEach(() => {
+    histogram = new Histogram();
+  });
+
+  afterEach(() => {
+    histogram.dispose();
+  });
+
+  it('HG-200: the button switches the axis and asks for new data', () => {
+    const changes: string[] = [];
+    histogram.on('axisChanged', (axis) => changes.push(axis));
+    histogram.update(new ImageData(2, 2));
+
+    const button = byTestId('histogram-axis-button');
+    button.click();
+    expect(histogram.getAxis()).toBe('stops');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(histogram.getData()).toBeNull(); // bins of the old axis must not be drawn
+
+    button.click();
+    expect(histogram.getAxis()).toBe('linear');
+    expect(changes).toEqual(['stops', 'linear']);
+  });
+
+  it('HG-201: labels the range in stops and goes back to the linear labels', () => {
+    histogram.setAxis('stops');
+    histogram.updateStops(Float32Array.of(16, 16, 16, 1, 0.01, 0.01, 0.01, 1));
+    const footer = histogram.render().querySelector('.histogram-footer')!.firstElementChild!;
+    expect([...footer.children].map((el) => el.textContent)).toEqual(['-7', '-1 stops', '+5']);
+
+    histogram.setAxis('linear');
+    expect([...footer.children].map((el) => el.textContent)).toEqual(['0', '128', '255']);
+  });
+
+  it('HG-202: clipping counts black and everything from display white up', () => {
+    histogram.setAxis('stops');
+    histogram.updateStops(Float32Array.of(0, 0, 0, 1, 0.5, 0.5, 0.5, 1, 1.5, 1.5, 1.5, 1, 3, 3, 3, 1));
+    expect(histogram.getClipping()).toEqual({ shadows: 1, highlights: 2, shadowsPercent: 25, highlightsPercent: 50 });
+  });
+
+  it('HG-203: shows counts of invalid pixels only when there are any', () => {
+    const row = byTestId('histogram-invalid-counts');
+    expect(row.style.display).toBe('none');
+    histogram.setInvalidCounts({ nan: 3, infinite: 0, negative: 9354 });
+    expect(row.style.display).toBe('block');
+    expect(row.textContent).toBe('NaN 3 · Negative 9,354');
+    histogram.setInvalidCounts({ nan: 0, infinite: 0, negative: 0 });
+    expect(row.style.display).toBe('none');
+    histogram.setInvalidCounts(null);
+    expect(row.style.display).toBe('none');
+  });
+});

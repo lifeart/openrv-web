@@ -21,6 +21,7 @@ import { displayToSourceCoordinates, getPixelCoordinates, getPixelColor } from '
 import type { IPImage } from '../../core/image/Image';
 import { Logger } from '../../utils/Logger';
 import { floatRGBAToImageData } from '../../utils/math';
+import { countInvalidPixels, type InvalidCounts } from '../../scopes/stopsHistogram';
 
 const log = new Logger('PixelSamplingManager');
 
@@ -583,6 +584,23 @@ export class PixelSamplingManager {
       width: imageData.width,
       height: imageData.height,
     };
+  }
+
+  private invalidCounts = new WeakMap<IPImage, InvalidCounts>();
+
+  /**
+   * Pixels of the source image that are NaN, infinite or negative, or null when
+   * it has no float values. Counted once per image.
+   */
+  getInvalidPixelCounts(): InvalidCounts | null {
+    const image = this.context.getLastRenderedImage();
+    if (image?.dataType !== 'float32') return null;
+    let counts = this.invalidCounts.get(image);
+    if (!counts) {
+      counts = countInvalidPixels(image.getTypedArray() as Float32Array, image.channels);
+      this.invalidCounts.set(image, counts);
+    }
+    return counts;
   }
 
   /**

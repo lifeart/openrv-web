@@ -25,6 +25,8 @@ function createMockContext(
     imageData?: ImageData | null;
     floatData?: Float32Array | null;
     hdrActive?: boolean;
+    axis?: 'linear' | 'stops';
+    isPlaying?: boolean;
   } = {},
 ): SessionBridgeContext {
   const imageData = overrides.imageData !== undefined ? overrides.imageData : new ImageData(2, 2);
@@ -53,6 +55,9 @@ function createMockContext(
     isHDRActive: vi.fn(() => overrides.hdrActive ?? false),
     update: vi.fn(),
     updateHDR: vi.fn(),
+    updateStops: vi.fn(),
+    getAxis: vi.fn(() => overrides.axis ?? 'linear'),
+    setInvalidCounts: vi.fn(),
     calculate: vi.fn(() => mockHistogramData),
     calculateHDR: vi.fn(() => mockHistogramData),
     getData: vi.fn(() => ((overrides.histogramVisible ?? false) ? mockHistogramData : null)),
@@ -75,6 +80,7 @@ function createMockContext(
   const viewer = {
     getImageData: vi.fn(() => imageData),
     getScopeImageData: vi.fn(() => scopeImageData),
+    getInvalidPixelCounts: vi.fn(() => ({ nan: 1, infinite: 0, negative: 2 })),
   };
 
   return {
@@ -83,6 +89,7 @@ function createMockContext(
     getVectorscope: () => vectorscope,
     getGamutDiagram: () => gamutDiagram,
     getViewer: () => viewer,
+    getSession: () => ({ isPlaying: overrides.isPlaying ?? false }),
   } as unknown as SessionBridgeContext;
 }
 
@@ -94,6 +101,30 @@ describe('updateHistogram', () => {
     updateHistogram(context);
 
     expect(context.getHistogram().update).toHaveBeenCalledWith(imgData);
+  });
+
+  it('SCH-U006: the axis in stops takes float pixels, on an SDR display too', () => {
+    const floatData = new Float32Array(16);
+    const context = createMockContext({ histogramVisible: true, floatData, axis: 'stops' });
+    updateHistogram(context);
+    expect(context.getHistogram().updateStops).toHaveBeenCalledWith(floatData);
+    expect(context.getHistogram().update).not.toHaveBeenCalled();
+
+    const imageData = new ImageData(2, 2);
+    const sdr = createMockContext({ histogramVisible: true, imageData, axis: 'stops' });
+    updateHistogram(sdr);
+    expect(sdr.getHistogram().updateStops).toHaveBeenCalledWith(imageData.data);
+  });
+
+  it('SCH-U007: counts invalid pixels when paused only', () => {
+    const paused = createMockContext({ histogramVisible: true });
+    updateHistogram(paused);
+    expect(paused.getHistogram().setInvalidCounts).toHaveBeenCalledWith({ nan: 1, infinite: 0, negative: 2 });
+
+    const playing = createMockContext({ histogramVisible: true, isPlaying: true });
+    updateHistogram(playing);
+    expect(playing.getHistogram().setInvalidCounts).toHaveBeenCalledWith(null);
+    expect(playing.getViewer().getInvalidPixelCounts).not.toHaveBeenCalled();
   });
 
   it('SCH-U002: does not update histogram when not visible', () => {

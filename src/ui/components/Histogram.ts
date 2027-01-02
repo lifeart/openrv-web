@@ -4,7 +4,8 @@
  * Features:
  * - Per-channel (R/G/B) histograms displayed superimposed or separately
  * - Luminance histogram using Rec.709 coefficients
- * - Logarithmic scale option for HDR content
+ * - Logarithmic scale for the pixel counts
+ * - Value axis in stops, which shows the whole range of HDR content
  * - Real-time updates on frame changes
  * - Draggable overlay display
  */
@@ -12,6 +13,7 @@
 import { EventEmitter, type EventMap } from '../../utils/EventEmitter';
 import { LUMINANCE_COEFFICIENTS } from './ChannelSelect';
 import { getSharedScopesProcessor } from '../../scopes/WebGLScopes';
+import { calculateStopsHistogram, type InvalidCounts } from '../../scopes/stopsHistogram';
 import { createDraggableContainer, createControlButton, type DraggableContainer } from './shared/DraggableContainer';
 import { setupHiDPICanvas } from '../../utils/ui/HiDPICanvas';
 import { getThemeManager } from '../../utils/ui/ThemeManager';
@@ -19,6 +21,9 @@ import { DisposableSubscriptionManager } from '../../utils/DisposableSubscriptio
 import { getCSSColor } from '../../utils/ui/getCSSColor';
 
 export type HistogramMode = 'rgb' | 'luminance' | 'separate';
+
+/** `linear`: even steps of light up to the display maximum. `stops`: log2, fitted to the image. */
+export type HistogramAxis = 'linear' | 'stops';
 
 export interface HistogramData {
   red: Uint32Array;
@@ -40,12 +45,17 @@ export interface HistogramEvents extends EventMap {
   visibilityChanged: boolean;
   modeChanged: HistogramMode;
   logScaleChanged: boolean;
+  /** The bins belong to the old axis: whoever feeds the histogram must update it. */
+  axisChanged: HistogramAxis;
   clippingOverlayToggled: boolean;
 }
 
 const HISTOGRAM_BINS = 256;
 const HISTOGRAM_WIDTH = 256;
 const HISTOGRAM_HEIGHT = 100;
+
+/** Marks on the axis in stops: diffuse white and 18% gray. */
+const STOPS_MARKS = [0, Math.log2(0.18)];
 
 export class Histogram extends EventEmitter<HistogramEvents> {
   private draggableContainer: DraggableContainer;
@@ -54,9 +64,13 @@ export class Histogram extends EventEmitter<HistogramEvents> {
   private visible = false;
   private mode: HistogramMode = 'rgb';
   private logScale = false;
+  private axis: HistogramAxis = 'linear';
+  private stopsRange: [number, number] | null = null;
   private data: HistogramData | null = null;
   private modeButton: HTMLButtonElement | null = null;
   private logButton: HTMLButtonElement | null = null;
+  private axisButton: HTMLButtonElement | null = null;
+  private invalidRow: HTMLElement | null = null;
   private clippingOverlayEnabled = false;
   private clippingIndicators: HTMLElement | null = null;
   private shadowIndicator: HTMLElement | null = null;
@@ -126,14 +140,24 @@ export class Histogram extends EventEmitter<HistogramEvents> {
     this.modeButton.addEventListener('click', () => this.cycleMode());
 
     // Log scale toggle button
-    this.logButton = createControlButton('Lin', 'Toggle logarithmic scale');
+    this.logButton = createControlButton('Lin', 'Toggle logarithmic scale of the pixel counts');
     this.logButton.dataset.testid = 'histogram-log-button';
     this.logButton.addEventListener('click', () => this.toggleLogScale());
+
+    // Value axis toggle button
+    this.axisButton = createControlButton(
+      'Stops',
+      'Show values in stops: 0 is diffuse white, each stop is twice the light',
+    );
+    this.axisButton.dataset.testid = 'histogram-axis-button';
+    this.axisButton.setAttribute('aria-pressed', 'false');
+    this.axisButton.addEventListener('click', () => this.setAxis(this.axis === 'stops' ? 'linear' : 'stops'));
 
     // Insert buttons before close button
     const closeButton = controls.querySelector('[data-testid="histogram-close-button"]');
     controls.insertBefore(this.modeButton, closeButton);
     controls.insertBefore(this.logButton, closeButton);
+    controls.insertBefore(this.axisButton, closeButton);
   }
 
   private createFooter(): void {
@@ -208,6 +232,13 @@ export class Histogram extends EventEmitter<HistogramEvents> {
     this.clippingIndicators.appendChild(this.shadowIndicator);
     this.clippingIndicators.appendChild(this.highlightIndicator);
     footer.appendChild(this.clippingIndicators);
+
+    // NaN, infinite and negative pixels of the image, shown when there are any
+    this.invalidRow = document.createElement('div');
+    this.invalidRow.dataset.testid = 'histogram-invalid-counts';
+    this.invalidRow.title = 'Pixels of the source image. Zebra can mark them in the viewer';
+    this.invalidRow.style.cssText = 'display: none; font-size: 10px; color: var(--error);';
+    footer.appendChild(this.invalidRow);
 
     this.draggableContainer.setFooter(footer);
   }
@@ -346,6 +377,92 @@ export class Histogram extends EventEmitter<HistogramEvents> {
     }
 
     this.draw();
+  }
+
+  /**
+   * Update the histogram on the axis in stops and redraw.
+   *
+   * @param pixels RGBA, linear light as floats or 8-bit sRGB codes
+   */
+  updateStops(pixels: Float32Array | Uint8ClampedArray): void {
+    const { red, green, blue, luminance, range, pixelCount, notPositive, atWhite } = calculateStopsHistogram(
+      pixels,
+      this.getMaxValue(),
+    );
+    let maxValue = 0;
+    for (const bins of [red, green, blue, luminance]) {
+      for (const count of bins) maxValue = Math.max(maxValue, count);
+    }
+    const percent = (count: number) => (pixelCount > 0 ? (count / pixelCount) * 100 : 0);
+    this.stopsRange = range;
+    this.data = {
+      red,
+      green,
+      blue,
+      luminance,
+      maxValue,
+      pixelCount,
+      clipping: {
+        shadows: notPositive,
+        highlights: atWhite,
+        shadowsPercent: percent(notPositive),
+        highlightsPercent: percent(atWhite),
+      },
+    };
+    this.updateScaleLabels();
+    this.updateClippingDisplay();
+
+    const gpuProcessor = getSharedScopesProcessor();
+    if (gpuProcessor && gpuProcessor.isReady() && this.mode !== 'separate') {
+      this.ctx.fillStyle = getCSSColor('--bg-primary', '#111');
+      this.ctx.fillRect(0, 0, HISTOGRAM_WIDTH, HISTOGRAM_HEIGHT);
+      gpuProcessor.renderHistogram(this.canvas, this.data, this.mode, this.logScale);
+      this.drawStopsMarks();
+      return;
+    }
+    this.draw();
+  }
+
+  /** Lines at diffuse white and at 18% gray. */
+  private drawStopsMarks(): void {
+    if (this.axis !== 'stops' || !this.stopsRange) return;
+    const [low, high] = this.stopsRange;
+    this.ctx.fillStyle = getCSSColor('--text-secondary', '#999');
+    for (const stop of STOPS_MARKS) {
+      if (stop <= low || stop >= high) continue;
+      const x = Math.round(((stop - low) / (high - low)) * HISTOGRAM_WIDTH);
+      this.ctx.fillRect(x, 0, 1, stop === 0 ? HISTOGRAM_HEIGHT : 12);
+    }
+  }
+
+  getAxis(): HistogramAxis {
+    return this.axis;
+  }
+
+  /** Change the value axis. The bins are wrong until the next update. */
+  setAxis(axis: HistogramAxis): void {
+    if (this.axis === axis) return;
+    this.axis = axis;
+    this.stopsRange = null;
+    this.data = null;
+    this.ctx.clearRect(0, 0, HISTOGRAM_WIDTH, HISTOGRAM_HEIGHT);
+    if (this.axisButton) {
+      this.axisButton.setAttribute('aria-pressed', String(axis === 'stops'));
+      this.axisButton.style.color = axis === 'stops' ? 'var(--accent-primary)' : '';
+    }
+    this.updateScaleLabels();
+    this.emit('axisChanged', axis);
+  }
+
+  /** Show how many pixels of the image are NaN, infinite or negative; null when that is unknown. */
+  setInvalidCounts(counts: InvalidCounts | null): void {
+    if (!this.invalidRow) return;
+    const parts: string[] = [];
+    if (counts?.nan) parts.push(`NaN ${counts.nan.toLocaleString('en-US')}`);
+    if (counts?.infinite) parts.push(`Inf ${counts.infinite.toLocaleString('en-US')}`);
+    if (counts?.negative) parts.push(`Negative ${counts.negative.toLocaleString('en-US')}`);
+    this.invalidRow.textContent = parts.join(' · ');
+    this.invalidRow.style.display = parts.length > 0 ? 'block' : 'none';
   }
 
   /**
@@ -510,6 +627,13 @@ export class Histogram extends EventEmitter<HistogramEvents> {
    */
   private updateScaleLabels(): void {
     if (!this.scaleLabels) return;
+    if (this.axis === 'stops') {
+      const [low, high] = this.stopsRange ?? [0, 0];
+      const sign = (stop: number) => (stop > 0 ? `+${stop}` : `${stop}`);
+      const labels = this.stopsRange ? [sign(low), `${sign((low + high) / 2)} stops`, sign(high)] : ['', 'stops', ''];
+      this.scaleLabels.innerHTML = labels.map((label) => `<span>${label}</span>`).join('');
+      return;
+    }
     const maxVal = this.getDisplayMaxValue();
     if (this.hdrActive) {
       this.scaleLabels.innerHTML = `
@@ -613,6 +737,7 @@ export class Histogram extends EventEmitter<HistogramEvents> {
       ctx.lineTo(width, sectionHeight * 2);
       ctx.stroke();
     }
+    this.drawStopsMarks();
   }
 
   /**
@@ -823,6 +948,8 @@ export class Histogram extends EventEmitter<HistogramEvents> {
     this.data = null;
     this.modeButton = null;
     this.logButton = null;
+    this.axisButton = null;
+    this.invalidRow = null;
     this.clippingIndicators = null;
     this.shadowIndicator = null;
     this.highlightIndicator = null;

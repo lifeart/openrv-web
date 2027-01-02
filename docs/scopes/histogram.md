@@ -32,6 +32,21 @@ Displays each channel (R, G, B) as its own histogram, making it easier to analyz
 
 The histogram offers a logarithmic scale option. In linear scale, very common values (such as a large sky area at similar brightness) dominate the display, making less common values nearly invisible. Log scale compresses the vertical axis so that both common and uncommon values are visible.
 
+## Axis in Stops
+
+The **Stops** button changes the horizontal axis from even steps of light to stops (log2). Each stop has the same width, so the shadows and the highlights of an HDR image are visible at the same time. On the linear axis most of such an image falls into the first few columns.
+
+- The range is fitted to the image: 0.05% of the values at either end may lie outside and are counted in the first and the last column. The labels below show the limits.
+- The long line marks 0 stops, which is diffuse white (1.0). The short line marks 18% gray, 2.5 stops below it.
+- Black and negative values have no place on this axis. Their share is the left clipping percentage.
+- On an SDR display the axis still covers values above white.
+
+The Lin/Log button is about the vertical axis and works with both horizontal axes.
+
+## Invalid Pixels
+
+When playback is paused and the source image has float values, a line below the histogram gives the number of its pixels that are NaN, infinite or negative. All pixels of the image are counted, before any correction. The line is hidden when there are none. To see where they are, turn on the marks in the [Zebra menu](false-color-zebra.md).
+
 ## Reading the Histogram
 
 The horizontal axis represents pixel value (0 on the left, 255 or 1.0 on the right). The vertical axis represents how many pixels have each value.
