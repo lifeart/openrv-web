@@ -211,7 +211,7 @@ Generates procedural test patterns without external files:
 |---------|-------------|
 | `smpte_bars` | SMPTE 75% color bars (7 bars) |
 | `ebu_bars` | EBU 100% color bars (8 bars) |
-| `color_chart` | Macbeth ColorChecker approximation (6x4 grid) |
+| `color_chart` | Macbeth ColorChecker (6x4 grid) with the published sRGB values |
 | `gradient` | Linear luminance gradient (horizontal or vertical) |
 | `solid` | Flat solid color fill |
 | `checkerboard` | Alternating squares pattern |
