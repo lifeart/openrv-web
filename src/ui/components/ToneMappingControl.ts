@@ -29,7 +29,7 @@ import type {
   ToneMappingOperatorInfo,
   HDROutputMode,
 } from '../../core/types/effects';
-import { DEFAULT_TONE_MAPPING_STATE, TONE_MAPPING_OPERATORS } from '../../core/types/effects';
+import { DEFAULT_DRAGO_BRIGHTNESS, DEFAULT_TONE_MAPPING_STATE, TONE_MAPPING_OPERATORS } from '../../core/types/effects';
 
 /**
  * Events emitted by ToneMappingControl
@@ -615,7 +615,7 @@ export class ToneMappingControl extends EventEmitter<ToneMappingControlEvents> {
         0.5,
         5.0,
         0.1,
-        this.state.dragoBrightness ?? 2.0,
+        this.state.dragoBrightness ?? DEFAULT_DRAGO_BRIGHTNESS,
         (value) => {
           this.state.dragoBrightness = value;
           this.emit('stateChanged', { ...this.state });

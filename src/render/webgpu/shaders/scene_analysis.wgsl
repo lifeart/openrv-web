@@ -33,7 +33,7 @@ struct Uniforms {
   tmDragoBias: f32,          // default 0.85
   tmDragoLwa: f32,           // scene average luminance
   tmDragoLmax: f32,          // scene max luminance
-  tmDragoBrightness: f32,    // post-Drago brightness multiplier (default 2.0)
+  tmDragoBrightness: f32,    // post-Drago brightness multiplier (default log2(10): scene peak = white)
 
   // Gamut mapping
   gamutMappingEnabled: i32,

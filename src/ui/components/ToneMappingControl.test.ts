@@ -6,6 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DEFAULT_CAPABILITIES } from '../../color/DisplayCapabilities';
+import { DEFAULT_DRAGO_BRIGHTNESS } from '../../core/types/effects';
 import { ToneMappingControl, DEFAULT_TONE_MAPPING_STATE, TONE_MAPPING_OPERATORS } from './ToneMappingControl';
 import {
   resetOutsideClickRegistry,
@@ -566,7 +567,7 @@ describe('ToneMappingControl', () => {
       expect(brightnessSlider.min).toBe('0.5');
       expect(brightnessSlider.max).toBe('5');
       expect(brightnessSlider.step).toBe('0.1');
-      expect(brightnessSlider.value).toBe('2');
+      expect(brightnessSlider.value).toBe(String(DEFAULT_DRAGO_BRIGHTNESS)); // a browser shows 3.3
     });
 
     it('TONE-U174: drago bias slider emits stateChanged on input', () => {

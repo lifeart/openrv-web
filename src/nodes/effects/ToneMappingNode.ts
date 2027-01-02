@@ -4,7 +4,7 @@ import type { EffectCategory } from './EffectNode';
 import { type IPImage } from '../../core/image/Image';
 import type { EvalContext } from '../../core/graph/Graph';
 import { applyToneMappingWithParams } from '../../ui/components/ViewerEffects';
-import type { ToneMappingOperator, ToneMappingState } from '../../core/types/effects';
+import { DEFAULT_DRAGO_BRIGHTNESS, type ToneMappingOperator, type ToneMappingState } from '../../core/types/effects';
 import { defineNodeProperty } from '../base/defineNodeProperty';
 
 /**
@@ -49,7 +49,12 @@ export class ToneMappingNode extends EffectNode {
     defineNodeProperty(this, 'dragoBias', { defaultValue: 0.85, min: 0.5, max: 1.0, step: 0.01 });
     defineNodeProperty(this, 'dragoLwa', { defaultValue: 0.2, min: 0, max: 10, step: 0.01 });
     defineNodeProperty(this, 'dragoLmax', { defaultValue: 1.5, min: 0, max: 10, step: 0.1 });
-    defineNodeProperty(this, 'dragoBrightness', { defaultValue: 2.0, min: 0.5, max: 5.0, step: 0.1 });
+    defineNodeProperty(this, 'dragoBrightness', {
+      defaultValue: DEFAULT_DRAGO_BRIGHTNESS,
+      min: 0.5,
+      max: 5.0,
+      step: 0.1,
+    });
   }
 
   /**

@@ -103,7 +103,7 @@ An adaptive logarithmic tone mapping operator (Drago et al.) that uses scene sta
 - **Bias** (default 0.85) -- controls the compression curve shape. Lower values produce more aggressive compression.
 - **Scene average luminance** (`Lwa`) -- measured from the image, used to anchor the adaptation.
 - **Scene peak luminance** (`Lmax`) -- measured from the image, defines the upper extent of the input range. The display headroom is folded in here (`Lmax_effective = Lmax * hdrHeadroom`).
-- **Brightness** -- post-multiplier applied after the curve.
+- **Brightness** (default 3.32, range 0.5 to 5) -- post-multiplier applied after the curve. At the default, the scene peak becomes white, as in the published operator. Lower values darken the whole picture: at 2.0, the default of earlier versions, white ends at 204 of 255. A `ToneMapping` node in a saved graph keeps its value.
 
 **Headroom convention:** Drago is the **physically parameterized exception** to the unified peak-white renormalization convention used by every other operator. Its headroom behavior is expressed through `Lmax` and `Brightness` instead of an external pre-divide / post-multiply pair. CPU and GPU paths use the same `Lmax * hdrHeadroom` scaling for parity.
 
