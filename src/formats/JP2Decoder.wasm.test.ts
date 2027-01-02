@@ -84,6 +84,18 @@ describe('JP2Decoder -- real WASM decode', () => {
     expectPixel(pixel(result, 2, 1), rgb8(2, 1, 128));
   });
 
+  // rgba8.jhc and rgb8_no_color_transform.jhc hold their components in the order of the
+  // standard: OpenJPEG reads the latter without a difference.
+  it('JP2-REAL-004a: keeps components that share no color transform apart (HTJ2K)', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    const result = await decodeJP2(fixture('rgb8_no_color_transform.jhc'));
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 16; x++) expectPixel(pixel(result, x, y), rgb8(x, y));
+    }
+    expect(warn).not.toHaveBeenCalled(); // by OpenJPH, not by the fallback
+    warn.mockRestore();
+  });
+
   it('JP2-REAL-004b: rejects classic JPEG 2000 RGBA with a clear error', async () => {
     await expect(decodeJP2(fixture('rgba8.jp2'))).rejects.toThrow('4 components are not supported');
   });

@@ -78,7 +78,7 @@ class CodecOutput {
   };
 }
 
-interface LoadedCodec {
+export interface LoadedCodec {
   module: J2KCodec.Module;
   output: CodecOutput;
 }
@@ -120,6 +120,35 @@ async function loadOpenJPH(): Promise<LoadedCodec> {
     ...(isBrowserRuntime() ? { locateFile: wasmLocator(wasmUrl) } : {}),
   });
   return { module, output };
+}
+
+let sharedOpenJPH: Promise<LoadedCodec> | null = null;
+
+/** The OpenJPH module, loaded on first use and shared by JPEG 2000 and EXR files. */
+export function getOpenJPH(): Promise<LoadedCodec> {
+  if (!sharedOpenJPH) {
+    sharedOpenJPH = loadOpenJPH();
+    // Allow a retry if the fetch/instantiate failed
+    sharedOpenJPH.catch(() => (sharedOpenJPH = null));
+  }
+  return sharedOpenJPH;
+}
+
+/**
+ * Where the OpenJPH module puts line `y` of a component in its output.
+ *
+ * With a color transform the output is interleaved as one expects. Without one
+ * the module reads the components one after the other, but still writes every
+ * line that it reads to the next free slot of the interleaved output.
+ */
+export function sampleIndexOf(
+  info: Pick<J2KCodec.FrameInfo, 'componentCount' | 'height' | 'isUsingColorTransform'>,
+  component: number,
+  y: number,
+): { line: number; slot: number } {
+  if (info.isUsingColorTransform !== false || info.componentCount === 1) return { line: y, slot: component };
+  const sequence = component * info.height + y;
+  return { line: Math.floor(sequence / info.componentCount), slot: sequence % info.componentCount };
 }
 
 // ---------------------------------------------------------------------------
@@ -223,6 +252,28 @@ function cropRGBA(
 // Decoding
 // ---------------------------------------------------------------------------
 
+/** Copy the output of OpenJPH out of the WASM heap, with the components of each pixel side by side. */
+function interleave(decoded: Uint8Array, info: J2KCodec.FrameInfo): Uint8Array {
+  if (info.isUsingColorTransform !== false || info.componentCount === 1) return decoded.slice();
+  const { width, height, componentCount } = info;
+  const size = info.bitsPerSample > 8 ? 2 : 1;
+  const pixel = componentCount * size;
+  const out = new Uint8Array(decoded.length);
+  for (let c = 0; c < componentCount; c++) {
+    for (let y = 0; y < height; y++) {
+      const { line, slot } = sampleIndexOf(info, c, y);
+      let from = line * width * pixel + slot * size;
+      let to = y * width * pixel + c * size;
+      for (let x = 0; x < width; x++) {
+        for (let b = 0; b < size; b++) out[to + b] = decoded[from + b] ?? 0;
+        from += pixel;
+        to += pixel;
+      }
+    }
+  }
+  return out;
+}
+
 /** Run one codec on `encoded`, returning a heap-independent copy of the samples. */
 function runCodec(
   codec: LoadedCodec,
@@ -273,8 +324,7 @@ function runCodec(
       components: info.componentCount,
       bitsPerSample: info.bitsPerSample,
       isSigned: info.isSigned,
-      // slice() copies out of the WASM heap before the decoder is freed
-      bytes: decoded.slice(),
+      bytes: kind === 'openjph' ? interleave(decoded, { ...info, width, height }) : decoded.slice(),
     };
   } catch (err) {
     if (err instanceof DecoderError) throw err;
@@ -291,7 +341,7 @@ function runCodec(
  * so OpenJPH is only fetched once an HTJ2K file is actually decoded.
  */
 export function createJP2CodecModule(): JP2CodecModule {
-  const loaders: Record<CodecKind, () => Promise<LoadedCodec>> = { openjpeg: loadOpenJPEG, openjph: loadOpenJPH };
+  const loaders: Record<CodecKind, () => Promise<LoadedCodec>> = { openjpeg: loadOpenJPEG, openjph: getOpenJPH };
   const loaded = new Map<CodecKind, Promise<LoadedCodec>>();
 
   const getCodec = (kind: CodecKind): Promise<LoadedCodec> => {

@@ -83,6 +83,7 @@ OpenRV Web supports multiple EXR compression methods:
 
 - **PIZ** -- wavelet compression using Huffman, Haar transform, and LUT encoding. Best for grainy or noisy images.
 - **DWA** (DWAA/DWAB) -- lossy DCT-based compression of R, G, B and luminance/chroma channels. Alpha, depth and other channels stay lossless. Good for preview-quality images at smaller file sizes.
+- **HTJ2K** (HTJ2K256/HTJ2K32) -- lossless JPEG 2000 compression from OpenEXR 3.4. 16-bit channels open; 32-bit ones, such as depth and object IDs, cannot be shown yet.
 - **B44** and **B44A** -- lossy compression of half-float channels at a fixed rate. Float and integer channels stay lossless.
 - **ZIP** and **ZIPS** -- standard deflate compression.
 - **RLE** -- run-length encoding for images with large flat areas.

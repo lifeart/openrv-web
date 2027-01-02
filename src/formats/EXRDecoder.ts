@@ -10,14 +10,15 @@
  * - INCREASING_Y and DECREASING_Y line order (chunks are placed by their own y)
  * - Scanline and ONE_LEVEL tiled images
  * - Deep scanline images (deepscanline) with front-to-back Over compositing
- * - Uncompressed (NONE), RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, and DWAB compression
+ * - Uncompressed (NONE), RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, DWAB, and HTJ2K compression
  * - Data window / display window handling
  * - Multi-part EXR files (scanline and tiled parts; part selection via partIndex)
  *
  * Not yet supported:
  * - MIPMAP and RIPMAP tiled images
  * - Deep tiled images (deeptile)
- * - HTJ2K compression (OpenEXR 3.4)
+ * - FLOAT and UINT channels with HTJ2K compression (HALF channels are read)
+ * - LJ2K and ZSTD compression (OpenEXR 3.5)
  *
  * Based on the OpenEXR file format specification.
  */
@@ -35,6 +36,7 @@ import { decompressB44 } from './EXRB44Codec';
 import { blockByteSize, divp, EXRPixelType, modp, numSamples, type BlockContext } from './EXRBlockLayout';
 import { expandRLE, inflateRaw, reconstructPredictor } from './EXRByteCoding';
 import { decompressDWA } from './EXRDWACodec';
+import { decompressHT, unreadableHTChannels } from './EXRHTCodec';
 import { getHalfToFloatTable, halfToFloat } from './EXRHalf';
 import { validateImageDimensions } from './shared';
 import { DecoderError } from '../core/errors';
@@ -69,6 +71,10 @@ export enum EXRCompression {
   B44A = 7,
   DWAA = 8,
   DWAB = 9,
+  HTJ2K256 = 10,
+  HTJ2K32 = 11,
+  LJ2K = 12,
+  ZSTD = 13,
 }
 
 // Line order
@@ -769,11 +775,13 @@ function getLinesPerBlock(compression: EXRCompression): number {
     case EXRCompression.B44:
     case EXRCompression.B44A:
     case EXRCompression.DWAA:
+    case EXRCompression.HTJ2K32:
       return 32;
     case EXRCompression.ZIP:
     case EXRCompression.PXR24:
       return 16;
     case EXRCompression.DWAB:
+    case EXRCompression.HTJ2K256:
       return 256;
     default:
       return 1;
@@ -852,6 +860,10 @@ async function decompressBlock(
     case EXRCompression.DWAA:
     case EXRCompression.DWAB:
       return await decompressDWA(packedData, uncompressedSize, ctx);
+
+    case EXRCompression.HTJ2K256:
+    case EXRCompression.HTJ2K32:
+      return await decompressHT(packedData, uncompressedSize, ctx);
 
     default:
       throw new DecoderError('EXR', `Unsupported EXR compression: ${compression}`);
@@ -1455,11 +1467,20 @@ async function decodeScanlineImageReduced(
  * Resolve the output RGBA -> source channel mapping (default: the main image of the file).
  */
 function resolveOutputMapping(header: EXRHeader, channelMapping?: Map<string, string>): Map<string, string> {
-  if (channelMapping && channelMapping.size > 0) return channelMapping;
-
-  const outputMapping = resolveChannelMapping(header);
+  const outputMapping = channelMapping && channelMapping.size > 0 ? channelMapping : resolveChannelMapping(header);
   if (outputMapping.size === 0) {
     throw new DecoderError('EXR', 'No supported channels found in EXR file');
+  }
+
+  if (header.compression === EXRCompression.HTJ2K256 || header.compression === EXRCompression.HTJ2K32) {
+    const unreadable = unreadableHTChannels(header.channels, outputMapping.values());
+    if (unreadable.length > 0) {
+      throw new DecoderError(
+        'EXR',
+        `Cannot show ${unreadable.join(', ')}: with ${EXRCompression[header.compression]} compression ` +
+          'only 16-bit channels can be read, and these are 32-bit',
+      );
+    }
   }
   return outputMapping;
 }
@@ -1761,6 +1782,8 @@ const SUPPORTED_COMPRESSION = [
   EXRCompression.B44A,
   EXRCompression.DWAA,
   EXRCompression.DWAB,
+  EXRCompression.HTJ2K256,
+  EXRCompression.HTJ2K32,
 ];
 
 /**
@@ -1778,7 +1801,7 @@ function validateCompression(compression: EXRCompression, partLabel?: string): v
     const prefix = partLabel ? `Part '${partLabel}': ` : '';
     throw new DecoderError(
       'EXR',
-      `${prefix}Unsupported EXR compression type: ${compressionName}. Supported types: NONE, RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, DWAB`,
+      `${prefix}Unsupported EXR compression type: ${compressionName}. Supported types: NONE, RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, DWAB, HTJ2K256, HTJ2K32`,
     );
   }
 }

@@ -5713,3 +5713,17 @@ Also in `.3dl` files:
 **Fix**: a `LUT3D` always has red as the fastest axis, and only the parsers of files with blue fastest convert the data. The order of each format was checked against the readers of OpenColorIO and OpenRV. `sample/test_lut.cube` was written in the wrong order too: it is a warm tint again.
 
 **Tests added**: `LAXIS-001` for nine formats, `LAXIS-GPU-001` (the same LUT as `.cube`, `.itx`, `.csp` and `.3dl` on a real GPU and on the CPU), `L3DL-014` to `L3DL-018`.
+
+---
+
+## Issue #613: EXR files with HTJ2K compression did not open, and some HTJ2K images were scrambled
+
+**Root cause**:
+- OpenEXR 3.4 added the HTJ2K256 and HTJ2K32 compression types, which the decoder did not know.
+- (`JP2WasmCodecs.ts`) The OpenJPH module returns the components of an image that has no color transform one after the other, but in the slots of an interleaved image. The lines of an RGBA, YCbCr or other such HTJ2K file (`.jph`, `.jhc`) ended up in the wrong places and channels. The test did not notice, because its file was written by the encoder of the same module, which makes the same mistake.
+
+**Fix**: `EXRHTCodec.ts` reads the chunk header and hands the codestream to OpenJPH. `sampleIndexOf()` tells where each line of a component is, for EXR and for JPEG 2000 files. `rgba8.jhc` is written again in the order of the standard.
+
+**Limits**: the module returns 16 bits per sample. Half channels are exact; choosing a float or integer channel gives an error that names it.
+
+**Tests added**: `EXR-HT-001` to `EXR-HT-005` with files from the OpenEXR library (`scripts/generate-exr-ht-fixtures.py`), `JP2-REAL-004a` with a file that OpenJPEG reads without a difference.

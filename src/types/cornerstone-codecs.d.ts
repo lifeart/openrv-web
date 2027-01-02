@@ -14,6 +14,8 @@ declare namespace J2KCodec {
     bitsPerSample: number;
     componentCount: number;
     isSigned: boolean;
+    /** OpenJPH only: whether the first three components share a color transform. */
+    isUsingColorTransform?: boolean;
   }
 
   /** Embind-wrapped decoder (`J2KDecoder` in OpenJPEG, `HTJ2KDecoder` in OpenJPH). */
