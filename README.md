@@ -17,7 +17,7 @@ A professional web-based image and video review tool inspired by [OpenRV](https:
 - PNG, JPEG, WebP, GIF, BMP, AVIF, HEIC/HEIF -- via browser-native decoding
 - **EXR** (.exr/.sxr) -- TypeScript decoder with Float32 HDR precision
   - Multi-layer EXR with AOV selection and channel remapping
-  - Compression: NONE, RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, DWAB
+  - Compression: NONE, RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, DWAB, HTJ2K (16-bit channels)
   - Multi-view EXR for stereo workflows
   - Data window / display window visualization overlay
 - **DPX** -- Digital Picture Exchange format with log-to-linear conversion
@@ -546,6 +546,7 @@ src/
 │   ├── EXRDecoder.ts            # TypeScript EXR decoder with multi-layer support
 │   ├── EXRPIZCodec.ts           # PIZ wavelet compression codec
 │   ├── EXRDWACodec.ts           # DWAA/DWAB compression codec
+│   ├── EXRHTCodec.ts            # HTJ2K compression codec (OpenJPH)
 │   ├── EXRB44Codec.ts           # B44/B44A compression codec
 │   ├── DPXDecoder.ts            # DPX format decoder
 │   ├── CineonDecoder.ts         # Cineon format decoder

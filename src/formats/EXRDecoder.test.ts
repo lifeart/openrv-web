@@ -688,9 +688,10 @@ describe('EXRDecoder', () => {
     });
 
     it('EXR-U092: should reject compression types it does not know', async () => {
-      const HTJ2K256 = 10 as EXRCompression;
-      const buffer = createTestEXR({ compression: HTJ2K256 });
-      await expect(decodeEXR(buffer)).rejects.toThrow(/Unsupported EXR compression.*unknown\(10\)/);
+      const future = createTestEXR({ compression: 14 as EXRCompression });
+      await expect(decodeEXR(future)).rejects.toThrow(/Unsupported EXR compression.*unknown\(14\)/);
+      const known = createTestEXR({ compression: EXRCompression.ZSTD });
+      await expect(decodeEXR(known)).rejects.toThrow(/Unsupported EXR compression.*ZSTD/);
     });
 
     it('EXR-U093: should accept DWAA as supported compression type', () => {
